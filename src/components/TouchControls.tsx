@@ -1,0 +1,200 @@
+import { useRef } from 'react';
+import type { TouchControlState, TouchSteerMode } from '../engine/input';
+
+interface TouchControlsProps {
+  visible: boolean;
+  steerMode: TouchSteerMode;
+  onChangeSteerMode: (mode: TouchSteerMode) => void;
+  getTouchState: () => TouchControlState | null;
+  autoShift: boolean;
+}
+
+export function TouchControls({
+  visible,
+  steerMode,
+  onChangeSteerMode,
+  getTouchState,
+  autoShift,
+}: TouchControlsProps) {
+  const padRef = useRef<HTMLDivElement | null>(null);
+  const knobRef = useRef<HTMLDivElement | null>(null);
+  const activePointerId = useRef<number | null>(null);
+
+  if (!visible) return null;
+
+  const updateSlideSteer = (clientX: number) => {
+    const pad = padRef.current;
+    const state = getTouchState();
+    if (!pad || !state) return;
+    const rect = pad.getBoundingClientRect();
+    const norm = ((clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
+    const clamped = Math.max(-1, Math.min(1, norm));
+    state.steer = clamped;
+    if (knobRef.current) {
+      knobRef.current.style.transform = `translateX(${clamped * 54}px)`;
+    }
+  };
+
+  const resetSlideSteer = () => {
+    activePointerId.current = null;
+    const state = getTouchState();
+    if (state) state.steer = 0;
+    if (knobRef.current) {
+      knobRef.current.style.transform = 'translateX(0px)';
+    }
+  };
+
+  const setSteerButton = (val: number) => {
+    const state = getTouchState();
+    if (state) state.steer = val;
+  };
+
+  const setPedal = (key: 'throttle' | 'frontBrake' | 'rearBrake', val: number) => {
+    const state = getTouchState();
+    if (state) state[key] = val;
+  };
+
+  const triggerShift = (dir: 'up' | 'down') => {
+    const state = getTouchState();
+    if (!state) return;
+    if (dir === 'up') state.shiftUpPending = true;
+    else state.shiftDownPending = true;
+  };
+
+  return (
+    <div
+      className="fixed inset-x-0 bottom-3 z-30 pointer-events-none px-3 sm:px-6 flex items-end justify-between gap-3"
+      aria-label="Touch driving controls"
+    >
+      {/* Left Zone: Selectable Slide Pad or Left/Right Buttons */}
+      <div className="pointer-events-auto flex flex-col items-start gap-2">
+        <div className="flex bg-[#0d1017]/90 border border-zinc-700 rounded p-0.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => onChangeSteerMode('slide')}
+            className={`px-2 py-1 rounded cursor-pointer whitespace-nowrap ${
+              steerMode === 'slide' ? 'bg-zinc-100 text-zinc-950 font-semibold' : 'text-zinc-300'
+            }`}
+          >
+            Slide Pad
+          </button>
+          <button
+            type="button"
+            onClick={() => onChangeSteerMode('buttons')}
+            className={`px-2 py-1 rounded cursor-pointer whitespace-nowrap ${
+              steerMode === 'buttons' ? 'bg-zinc-100 text-zinc-950 font-semibold' : 'text-zinc-300'
+            }`}
+          >
+            Buttons
+          </button>
+        </div>
+
+        {steerMode === 'slide' ? (
+          <div
+            ref={padRef}
+            role="slider"
+            aria-label="Proportional lean slide pad"
+            aria-valuemin={-100}
+            aria-valuemax={100}
+            aria-valuenow={0}
+            tabIndex={-1}
+            onPointerDown={(e) => {
+              e.currentTarget.setPointerCapture(e.pointerId);
+              activePointerId.current = e.pointerId;
+              updateSlideSteer(e.clientX);
+            }}
+            onPointerMove={(e) => {
+              if (activePointerId.current === e.pointerId) {
+                updateSlideSteer(e.clientX);
+              }
+            }}
+            onPointerUp={resetSlideSteer}
+            onPointerCancel={resetSlideSteer}
+            className="w-[164px] h-[64px] rounded-md bg-[#0e1118]/85 border border-zinc-700 relative flex items-center justify-center touch-none select-none"
+          >
+            <span className="absolute left-3 text-xs font-display text-zinc-400">L</span>
+            <span className="absolute right-3 text-xs font-display text-zinc-400">R</span>
+            <div className="w-[120px] h-1 bg-zinc-700 rounded-full" />
+            <div
+              ref={knobRef}
+              className="absolute w-11 h-11 rounded-md bg-red-600 border-2 border-white/80 shadow-md transition-transform duration-75"
+            />
+          </div>
+        ) : (
+          <div className="flex gap-2">
+            <button
+              type="button"
+              aria-label="Lean Left"
+              onPointerDown={() => setSteerButton(-1)}
+              onPointerUp={() => setSteerButton(0)}
+              onPointerLeave={() => setSteerButton(0)}
+              onPointerCancel={() => setSteerButton(0)}
+              className="w-16 h-16 rounded-md bg-[#0e1118]/85 active:bg-red-600 border border-zinc-700 text-white font-display text-lg font-bold"
+            >
+              ◄
+            </button>
+            <button
+              type="button"
+              aria-label="Lean Right"
+              onPointerDown={() => setSteerButton(1)}
+              onPointerUp={() => setSteerButton(0)}
+              onPointerLeave={() => setSteerButton(0)}
+              onPointerCancel={() => setSteerButton(0)}
+              className="w-16 h-16 rounded-md bg-[#0e1118]/85 active:bg-red-600 border border-zinc-700 text-white font-display text-lg font-bold"
+            >
+              ►
+            </button>
+          </div>
+        )}
+      </div>
+
+      {/* Right Zone: Shift, Brake & Throttle */}
+      <div className="pointer-events-auto flex items-end gap-2">
+        {!autoShift && (
+          <div className="flex flex-col gap-1.5">
+            <button
+              type="button"
+              aria-label="Shift Up"
+              onPointerDown={() => triggerShift('up')}
+              className="w-12 h-11 rounded bg-[#0e1118]/90 active:bg-amber-500 border border-zinc-700 text-zinc-100 font-display text-xs font-bold"
+            >
+              G+
+            </button>
+            <button
+              type="button"
+              aria-label="Shift Down"
+              onPointerDown={() => triggerShift('down')}
+              className="w-12 h-11 rounded bg-[#0e1118]/90 active:bg-amber-500 border border-zinc-700 text-zinc-100 font-display text-xs font-bold"
+            >
+              G-
+            </button>
+          </div>
+        )}
+
+        <button
+          type="button"
+          aria-label="Front Brake"
+          onPointerDown={() => setPedal('frontBrake', 1)}
+          onPointerUp={() => setPedal('frontBrake', 0)}
+          onPointerLeave={() => setPedal('frontBrake', 0)}
+          onPointerCancel={() => setPedal('frontBrake', 0)}
+          className="w-16 h-16 rounded-md bg-red-950/85 active:bg-red-600 border border-red-500/70 text-red-100 font-display text-xs font-bold"
+        >
+          BRAKE
+        </button>
+
+        <button
+          type="button"
+          aria-label="Throttle"
+          onPointerDown={() => setPedal('throttle', 1)}
+          onPointerUp={() => setPedal('throttle', 0)}
+          onPointerLeave={() => setPedal('throttle', 0)}
+          onPointerCancel={() => setPedal('throttle', 0)}
+          className="w-16 h-20 rounded-md bg-emerald-950/85 active:bg-emerald-600 border border-emerald-500/70 text-emerald-100 font-display text-xs font-bold"
+        >
+          GAS
+        </button>
+      </div>
+    </div>
+  );
+}

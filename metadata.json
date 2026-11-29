@@ -1,0 +1,6 @@
+{
+  "name": "CORSA GP",
+  "description": "3D MotoGP racing simulator with multi-class motorcycle physics (125cc–1300cc), Pacenote-inspired helmet camera, procedural Web Audio engines, and banked circuit racing.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
