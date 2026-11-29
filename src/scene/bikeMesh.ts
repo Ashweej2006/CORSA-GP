@@ -963,3 +963,99 @@ export function createGhostBikeRig(
     },
   };
 }
+
+export interface RemoteOpponentPose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  leanAngle: number;
+  pitch: number;
+  speedKmh: number;
+  wheelieState: number;
+}
+
+export interface RemoteOpponentRig {
+  root: THREE.Group;
+  updatePose: (pose: RemoteOpponentPose, dt: number, elapsedSec: number) => void;
+  dispose: () => void;
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * t;
+}
+
+/**
+ * Builds a solid PBR multiplayer opponent bike + articulated rider with smooth
+ * 20 Hz -> frame-rate interpolation for Three.js.
+ */
+export function createRemoteOpponentRig(
+  bike: BikeSpec,
+  textures: ProceduralTextureSet,
+  castShadow: boolean,
+): RemoteOpponentRig {
+  const baseRig = createBikeRig(bike, textures, castShadow);
+  let initialized = false;
+  let curX = 0;
+  let curY = 0;
+  let curZ = 0;
+  let curYaw = 0;
+  let curLean = 0;
+  let curPitch = 0;
+  let wheelSpin = 0;
+
+  return {
+    root: baseRig.root,
+    updatePose: (pose: RemoteOpponentPose, dt: number, elapsedSec: number) => {
+      const leanRad = (pose.leanAngle * Math.PI) / 180;
+      const wheeliePitch = pose.wheelieState === 1 ? -0.14 : pose.wheelieState === 2 ? 0.08 : 0;
+      const targetPitch = (pose.pitch * Math.PI) / 180 + wheeliePitch;
+
+      if (!initialized) {
+        curX = pose.x;
+        curY = pose.y;
+        curZ = pose.z;
+        curYaw = pose.yaw;
+        curLean = leanRad;
+        curPitch = targetPitch;
+        initialized = true;
+      } else {
+        const alpha = Math.min(1, dt * 16);
+        curX += (pose.x - curX) * alpha;
+        curY += (pose.y - curY) * alpha;
+        curZ += (pose.z - curZ) * alpha;
+        curYaw = lerpAngle(curYaw, pose.yaw, alpha);
+        curLean += (leanRad - curLean) * alpha;
+        curPitch += (targetPitch - curPitch) * alpha;
+      }
+
+      baseRig.root.position.set(curX, curY, curZ);
+      baseRig.root.rotation.set(0, curYaw, 0);
+      baseRig.bankPivot.rotation.z = 0;
+      baseRig.leanPivot.rotation.z = curLean;
+      baseRig.pitchPivot.rotation.x = curPitch;
+
+      const speedMs = Math.max(0, pose.speedKmh / 3.6);
+      wheelSpin += (speedMs / Math.max(0.25, bike.rearWheelRadiusM)) * dt;
+      baseRig.frontWheel.rotation.x = wheelSpin;
+      baseRig.rearWheel.rotation.x = wheelSpin;
+
+      updateRiderRigVisuals(
+        baseRig.riderRig,
+        {
+          leanAngleRad: curLean,
+          aeroTuck: Math.min(1, pose.speedKmh / 220),
+          forkCompression: 0,
+          speedKmh: pose.speedKmh,
+        },
+        elapsedSec,
+        true,
+      );
+    },
+    dispose: () => {
+      baseRig.dispose();
+    },
+  };
+}

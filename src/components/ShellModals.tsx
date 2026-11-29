@@ -494,6 +494,10 @@ export function AuthModal({
                     id="auth-username"
                     type="text"
                     required
+                    minLength={3}
+                    maxLength={16}
+                    pattern="[a-zA-Z0-9_-]+"
+                    title="3-16 characters: letters, numbers, underscores, or hyphens"
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
                     placeholder="e.g. Rossi46"
@@ -525,10 +529,10 @@ export function AuthModal({
                   id="auth-password"
                   type="password"
                   required
-                  minLength={4}
+                  minLength={8}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
+                  placeholder="Min 8 characters"
                   className="w-full px-3 py-2 rounded bg-zinc-950 border border-zinc-700 text-sm text-white focus:border-red-500 focus:outline-none"
                 />
               </div>

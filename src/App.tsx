@@ -26,6 +26,11 @@ import {
 } from './engine/progression';
 import { corsaApi, type LeaderboardEntry } from './services/api';
 import {
+  multiplayerManager,
+  type MultiplayerRoomSnapshot,
+} from './services/multiplayer';
+import { MultiplayerModal } from './components/MultiplayerModal';
+import {
   GameCanvas,
   type CompletedLapEvent,
   type GameControllerHandle,
@@ -44,7 +49,7 @@ import {
   SettingsModal,
 } from './components/ShellModals';
 
-type ActiveShellModal = null | 'settings' | 'auth' | 'leaderboards' | 'feedback';
+type ActiveShellModal = null | 'settings' | 'auth' | 'leaderboards' | 'feedback' | 'multiplayer';
 
 function hasAutoStartParam(): boolean {
   if (typeof window === 'undefined') return false;
@@ -129,6 +134,7 @@ export default function App() {
   const [authReason, setAuthReason] = useState<string | null>(null);
   const [garageNotice, setGarageNotice] = useState<string | null>(null);
   const [, setBikesHydratedVersion] = useState(0);
+  const [multiplayerSnap, setMultiplayerSnap] = useState<MultiplayerRoomSnapshot | null>(null);
 
   const controllerRef = useRef<GameControllerHandle | null>(null);
 
@@ -163,6 +169,49 @@ export default function App() {
     window.addEventListener('keydown', onEsc);
     return () => window.removeEventListener('keydown', onEsc);
   }, [activeModal]);
+
+  // Subscribe to Colyseus multiplayer room state & automatic race transitions/payouts
+  useEffect(() => {
+    let prevRoomPhase: string | null = null;
+    const unsub = multiplayerManager.subscribe((snap) => {
+      setMultiplayerSnap(snap);
+      if (!snap) {
+        prevRoomPhase = null;
+        return;
+      }
+
+      if (snap.phase !== prevRoomPhase) {
+        if (snap.phase === 'countdown') {
+          setActiveModal(null);
+          setProgress((prev) => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              trackId: snap.trackId,
+              assists: { ...prev.settings.assists, wetMode: snap.weather === 'wet' },
+            },
+          }));
+          setPhase('playing');
+          controllerRef.current?.restartSession();
+          controllerRef.current?.unlockAudio();
+        } else if (snap.phase === 'finished' && snap.standings) {
+          const localStanding = snap.standings.find(
+            (s) => s.sessionId === snap.localSessionId,
+          );
+          if (localStanding) {
+            setProgress((prev) => ({
+              ...prev,
+              credits: localStanding.totalCredits,
+            }));
+          }
+          setActiveModal('multiplayer');
+          setPhase('title');
+        }
+        prevRoomPhase = snap.phase;
+      }
+    });
+    return unsub;
+  }, []);
 
   // Hydrate bike specs from GET /api/bikes & garage from GET /api/garage if backend is online
   useEffect(() => {
@@ -401,6 +450,7 @@ export default function App() {
   }, []);
 
   const handleExitToTitle = useCallback(() => {
+    void multiplayerManager.leave();
     setActiveModal(null);
     setFinalSnapshot(null);
     setFinalReplayBlob(null);
@@ -410,6 +460,9 @@ export default function App() {
 
   const handleLapComplete = useCallback(
     (ev: CompletedLapEvent) => {
+      if (multiplayerManager.isConnected()) {
+        multiplayerManager.sendLapComplete(ev.lapTimeSec * 1000);
+      }
       const key = makeRunKey(trackId, selectedBikeId, weather);
       setProgress((prev) => {
         const existingBest = prev.bestLaps[key];
@@ -523,13 +576,24 @@ export default function App() {
           )
           .then((res) => {
             if (res.ok && res.data) {
+              if (typeof res.data.totalCredits === 'number') {
+                setProgress((prev) => ({
+                  ...prev,
+                  credits: res.data!.totalCredits!,
+                }));
+              }
+              const awarded = res.data.creditsAwarded ?? 0;
               setSyncStatus(
                 res.data.rank
-                  ? `Synced to Leaderboard · Global Rank #${res.data.rank}`
-                  : 'Synced to Leaderboard',
+                  ? `Synced to Leaderboard · Global Rank #${res.data.rank} (+${awarded} Cr)`
+                  : `Synced to Leaderboard (+${awarded} Cr verified)`,
               );
             } else {
-              setSyncStatus('Saved locally to Guest Mode (backend offline)');
+              setSyncStatus(
+                res.offline
+                  ? 'Saved locally to Guest Mode (backend offline)'
+                  : res.error ?? 'Saved locally (run verification skipped)',
+              );
             }
           });
       }
@@ -556,7 +620,7 @@ export default function App() {
         return;
       }
 
-      const res = await corsaApi.fetchGhost(entry.runId);
+      const res = await corsaApi.fetchGhost(entry.runId, entry);
       if (res.ok && res.data && Array.isArray(res.data.ghostTelemetry)) {
         setLeaderboardGhost({
           id: entry.runId,
@@ -637,6 +701,14 @@ export default function App() {
         activeGhost={activeGhost}
         ghostEnabled={ghostEnabled}
         muted={muted}
+        multiplayerRiders={multiplayerSnap?.riders}
+        multiplayerLocalSessionId={multiplayerSnap?.localSessionId ?? null}
+        multiplayerFrozen={multiplayerSnap?.phase === 'countdown'}
+        onMultiplayerTelemetry={
+          multiplayerSnap && (multiplayerSnap.phase === 'countdown' || multiplayerSnap.phase === 'racing')
+            ? (payload) => multiplayerManager.sendTelemetry20Hz(payload)
+            : undefined
+        }
         onTelemetry={setTelemetry}
         onGraphicsSnapshot={setGraphicsSnapshot}
         onLapComplete={handleLapComplete}
@@ -673,6 +745,7 @@ export default function App() {
           }}
           onOpenSettings={() => setActiveModal('settings')}
           onOpenLeaderboards={() => setActiveModal('leaderboards')}
+          onOpenMultiplayer={() => setActiveModal('multiplayer')}
           onOpenFeedback={() => setActiveModal('feedback')}
           onStart={handleStartSession}
         />
@@ -771,6 +844,35 @@ export default function App() {
           progress={progress}
           activeGhostId={activeGhost?.id ?? null}
           onSelectLeaderboardGhost={handleSelectLeaderboardGhost}
+          onClose={() => setActiveModal(null)}
+        />
+      )}
+
+      {phase === 'playing' && multiplayerSnap && multiplayerSnap.phase === 'countdown' && (
+        <div className="fixed inset-0 z-30 pointer-events-none flex items-center justify-center">
+          <div className="bg-black/75 border border-red-500/70 rounded-lg px-8 py-5 text-center shadow-2xl">
+            <div className="text-xs font-semibold tracking-widest text-amber-400">
+              MULTIPLAYER STARTING GRID · {multiplayerSnap.riders.length} RIDERS
+            </div>
+            <div className="font-display text-6xl font-bold text-white mt-1">
+              {multiplayerSnap.countdownSeconds > 0 ? multiplayerSnap.countdownSeconds : 'GO!'}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {activeModal === 'multiplayer' && (
+        <MultiplayerModal
+          selectedBikeId={selectedBikeId}
+          trackId={trackId}
+          weather={weather}
+          progress={progress}
+          roomSnapshot={multiplayerSnap}
+          onOpenAuth={(mode = 'register', reason) => {
+            setAuthInitialMode(mode);
+            setAuthReason(reason ?? null);
+            setActiveModal('auth');
+          }}
           onClose={() => setActiveModal(null)}
         />
       )}

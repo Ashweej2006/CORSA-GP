@@ -31,10 +31,13 @@ import { createProceduralTextures } from '../scene/textures';
 import {
   createBikeRig,
   createGhostBikeRig,
+  createRemoteOpponentRig,
   updateBikeRigVisuals,
   type BikeRig,
   type GhostBikeRig,
+  type RemoteOpponentRig,
 } from '../scene/bikeMesh';
+import type { MultiplayerRiderSnapshot } from '../services/multiplayer';
 import { createTrackScene, type TrackSceneBundle } from '../scene/trackMesh';
 import { createCameraRigState, updateCameraRig, type CameraMode } from '../scene/cameraRig';
 
@@ -120,6 +123,22 @@ interface GameCanvasProps {
   activeGhost: GhostRecording | null;
   ghostEnabled: boolean;
   muted: boolean;
+  multiplayerRiders?: MultiplayerRiderSnapshot[];
+  multiplayerLocalSessionId?: string | null;
+  multiplayerFrozen?: boolean;
+  onMultiplayerTelemetry?: (payload: {
+    x: number;
+    y: number;
+    z: number;
+    yaw: number;
+    leanAngle: number;
+    pitch: number;
+    speedKmh: number;
+    rpm: number;
+    wheelieState: number;
+    trackProgress: number;
+    currentSector: number;
+  }) => void;
   onTelemetry: (t: HudTelemetry) => void;
   onGraphicsSnapshot?: (snap: AutoOptimizeSnapshot) => void;
   onLapComplete?: (ev: CompletedLapEvent) => void;
@@ -326,6 +345,8 @@ export function GameCanvas(props: GameCanvasProps) {
 
     let ghostRig: GhostBikeRig = createGhostBikeRig(currentBike, textures);
     scene.add(ghostRig.root);
+
+    const remoteRigs = new Map<string, { bikeId: string; rig: RemoteOpponentRig }>();
 
     let physicsState = createInitialPhysicsState(currentBike, circuit);
     let sessionFinishEmitted = false;
@@ -611,7 +632,13 @@ export function GameCanvas(props: GameCanvasProps) {
         const preSectors = { ...physicsState.currentSectors };
         const preFinished = physicsState.sessionFinished;
 
-        updatePhysics(physicsState, currentBike, circuit, inputSnap, assists, rawDt);
+        if (!propsRef.current.multiplayerFrozen) {
+          updatePhysics(physicsState, currentBike, circuit, inputSnap, assists, rawDt);
+        } else {
+          // Hold rider on the starting grid while allowing revving during 3-2-1 countdown
+          physicsState.rpm =
+            currentBike.idleRpm + inputSnap.throttle * (currentBike.redlineRpm * 0.65 - currentBike.idleRpm);
+        }
         audio.update(physicsState, currentBike, assists.wetMode);
 
         sessionMaxSpeedKmh = Math.max(sessionMaxSpeedKmh, physicsState.speedKmh);
@@ -627,6 +654,32 @@ export function GameCanvas(props: GameCanvasProps) {
           lean: visualRot.bankRollZ + visualRot.leanRollZ,
           pitch: visualRot.pitchX,
         });
+
+        // Push 20 Hz telemetry when in a Colyseus multiplayer race
+        if (propsRef.current.onMultiplayerTelemetry) {
+          const wheelieState =
+            physicsState.wheelieRad > 0.06
+              ? 1
+              : physicsState.forkCompression > 0.88
+                ? 2
+                : 0;
+          propsRef.current.onMultiplayerTelemetry({
+            x: physicsState.x,
+            y: physicsState.y,
+            z: physicsState.z,
+            yaw: visualRot.yawY,
+            leanAngle: physicsState.leanDeg,
+            pitch: (visualRot.pitchX * 180) / Math.PI,
+            speedKmh: physicsState.speedKmh,
+            rpm: Math.round(physicsState.rpm),
+            wheelieState,
+            trackProgress:
+              circuit.totalLength > 0
+                ? Math.min(1, Math.max(0, physicsState.trackS / circuit.totalLength))
+                : 0,
+            currentSector: Math.max(0, physicsState.sector - 1),
+          });
+        }
 
         // Detect completed lap (lap counter incremented or session just crossed finish)
         const crossedLap =
@@ -727,6 +780,50 @@ export function GameCanvas(props: GameCanvasProps) {
         showFullRider,
       );
 
+      // Sync remote Colyseus multiplayer opponent bikes in 3D scene
+      const mpRiders = propsRef.current.multiplayerRiders;
+      const localSid = propsRef.current.multiplayerLocalSessionId;
+      const activeRemoteIds = new Set<string>();
+      if (phase === 'playing' && Array.isArray(mpRiders)) {
+        for (const r of mpRiders) {
+          if (!r.connected || r.sessionId === localSid) continue;
+          activeRemoteIds.add(r.sessionId);
+          let entry = remoteRigs.get(r.sessionId);
+          if (!entry || entry.bikeId !== r.bikeId) {
+            if (entry) {
+              scene.remove(entry.rig.root);
+              entry.rig.dispose();
+            }
+            const oppBike = getBikeById(r.bikeId);
+            const rig = createRemoteOpponentRig(oppBike, textures, activeFlags.shadows);
+            scene.add(rig.root);
+            entry = { bikeId: r.bikeId, rig };
+            remoteRigs.set(r.sessionId, entry);
+          }
+          entry.rig.updatePose(
+            {
+              x: r.x,
+              y: r.y,
+              z: r.z,
+              yaw: r.yaw,
+              leanAngle: r.leanAngle,
+              pitch: r.pitch,
+              speedKmh: r.speedKmh,
+              wheelieState: r.wheelieState,
+            },
+            rawDt,
+            elapsedSec,
+          );
+        }
+      }
+      for (const [sid, entry] of remoteRigs.entries()) {
+        if (!activeRemoteIds.has(sid)) {
+          scene.remove(entry.rig.root);
+          entry.rig.dispose();
+          remoteRigs.delete(sid);
+        }
+      }
+
       // Keep sun shadow frustum centered on bike
       sunLight.position.set(physicsState.x - 58, physicsState.y + 82, physicsState.z - 52);
       sunLight.target.position.set(physicsState.x, physicsState.y, physicsState.z);
@@ -807,6 +904,11 @@ export function GameCanvas(props: GameCanvasProps) {
       audio.dispose();
       bikeRig.dispose();
       ghostRig.dispose();
+      for (const entry of remoteRigs.values()) {
+        scene.remove(entry.rig.root);
+        entry.rig.dispose();
+      }
+      remoteRigs.clear();
       trackBundle.dispose();
       textures.dispose();
       envRT.dispose();

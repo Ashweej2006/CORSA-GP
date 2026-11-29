@@ -12,6 +12,7 @@ import {
   Ghost,
   KeyRound,
   MapPin,
+  Users,
 } from 'lucide-react';
 import { getAllBikes, computeBikeRatings, type BikeSpec } from '../data/bikes';
 import { TRACKS, type TrackId } from '../engine/track';
@@ -44,6 +45,7 @@ interface TitlePaddockProps {
   onOpenAuth: (mode?: 'register' | 'login', reason?: string) => void;
   onOpenSettings: () => void;
   onOpenLeaderboards: () => void;
+  onOpenMultiplayer: () => void;
   onOpenFeedback: () => void;
   onStart: () => void;
 }
@@ -73,6 +75,7 @@ export function TitlePaddock({
   onOpenAuth,
   onOpenSettings,
   onOpenLeaderboards,
+  onOpenMultiplayer,
   onOpenFeedback,
   onStart,
 }: TitlePaddockProps) {
@@ -118,6 +121,15 @@ export function TitlePaddock({
           <Coins className="w-3.5 h-3.5" aria-hidden="true" />
           <span>{progress.credits.toLocaleString()} Cr</span>
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenMultiplayer}
+          className="h-9 px-2.5 sm:px-3 rounded bg-[#0c1017]/92 hover:bg-zinc-800 border border-red-600/70 text-zinc-100 text-xs font-medium flex items-center gap-1.5 cursor-pointer"
+        >
+          <Users className="w-3.5 h-3.5 text-red-400" aria-hidden="true" />
+          <span className="hidden sm:inline">Multiplayer</span>
+        </button>
 
         <button
           type="button"

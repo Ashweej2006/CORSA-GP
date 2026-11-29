@@ -67,6 +67,14 @@ export function getBikePrice(bikeId: string): number {
   return BIKE_PRICES[bikeId] ?? 500;
 }
 
+export function hydrateBikePricesFromServer(prices: Record<string, number>): void {
+  for (const [bikeId, price] of Object.entries(prices)) {
+    if (typeof price === 'number' && Number.isFinite(price) && price >= 0) {
+      BIKE_PRICES[bikeId] = Math.round(price);
+    }
+  }
+}
+
 export function createDefaultProgress(): PlayerProgressState {
   return {
     credits: 0,
