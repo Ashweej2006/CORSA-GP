@@ -225,7 +225,8 @@ export default function App() {
 
     if (progress.auth && !progress.auth.user.isLocalFallback) {
       void corsaApi.fetchGarage(progress.auth.token).then((res) => {
-        if (!cancelled && res.ok && res.data) {
+        if (cancelled) return;
+        if (res.ok && res.data) {
           setProgress((prev) => ({
             ...prev,
             credits: res.data!.credits,
@@ -235,6 +236,9 @@ export default function App() {
               ...res.data!.testDrivesRemaining,
             },
           }));
+        } else if (!res.offline && (res.status === 401 || res.status === 404)) {
+          setProgress((prev) => ({ ...prev, auth: null }));
+          setGarageNotice('Session expired — please sign in again.');
         }
       });
     }
@@ -551,7 +555,9 @@ export default function App() {
         };
       });
 
-      setPhase('gameover');
+      if (!multiplayerManager.isConnected()) {
+        setPhase('gameover');
+      }
 
       // Submit run & compressed 15 Hz ghost telemetry to POST /api/runs (graceful Guest fallback)
       if (bestLap !== null) {

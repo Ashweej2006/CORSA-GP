@@ -90,6 +90,14 @@ const SLUG_TO_FRONTEND_ID: Record<string, string> = {
   'hayabusa-1300r-hyper': 'hyper-1300',
 };
 
+const ENGINE_CLASS_TO_ROOM_NAME: Record<EngineClassLabel, string> = {
+  '100-150cc': 'race_100-150cc',
+  '250-400cc': 'race_250-400cc',
+  '600-750cc': 'race_600-750cc',
+  '1000cc': 'race_1000cc',
+  '1300cc+': 'race_1300cc_plus',
+};
+
 export function mapSlugToFrontendBikeId(slug: string, fallback = 'gp-125'): string {
   return SLUG_TO_FRONTEND_ID[slug] ?? fallback;
 }
@@ -192,7 +200,7 @@ export class MultiplayerSessionManager {
     }
 
     const engineClass = getEngineClassForBike(params.frontendBikeId);
-    const roomName = `race_${engineClass}`;
+    const roomName = ENGINE_CLASS_TO_ROOM_NAME[engineClass];
     const testDriveToken = getActiveTestDriveToken(params.frontendBikeId);
 
     const client = new ColyseusClient(getWsBaseUrl());
@@ -328,6 +336,10 @@ export class MultiplayerSessionManager {
 
   public setReady(ready: boolean): void {
     this.room?.send('ready', { ready });
+  }
+
+  public forceStart(): void {
+    this.room?.send('force_start');
   }
 
   public sendTelemetry20Hz(data: OutgoingTelemetry): void {

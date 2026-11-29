@@ -186,9 +186,20 @@ export function MultiplayerModal({
         )}
 
         {errorMsg && (
-          <div className="flex items-center gap-2 text-xs text-red-300 bg-red-950/50 border border-red-800 rounded px-3 py-2">
-            <AlertCircle className="w-4 h-4 shrink-0" />
-            <span>{errorMsg}</span>
+          <div className="flex items-center justify-between gap-2 text-xs text-red-300 bg-red-950/50 border border-red-800 rounded px-3 py-2">
+            <div className="flex items-center gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+            {/auth|token|user account|401/i.test(errorMsg) && (
+              <button
+                type="button"
+                onClick={() => onOpenAuth('login', 'Your session expired. Sign in again to join multiplayer.')}
+                className="px-2.5 py-1 rounded bg-red-600 hover:bg-red-500 text-white font-semibold shrink-0 cursor-pointer"
+              >
+                Sign In
+              </button>
+            )}
           </div>
         )}
 
@@ -198,7 +209,10 @@ export function MultiplayerModal({
             <div className="flex items-center justify-between bg-zinc-950 border border-zinc-800 rounded p-3">
               <div>
                 <div className="text-[11px] text-zinc-400">
-                  {roomSnapshot.roomCode ? 'Private Friend Lobby' : `Class Matchmaking (${roomSnapshot.engineClass})`}
+                  {roomSnapshot.roomCode
+                    ? `Private Friend Lobby · ${roomSnapshot.engineClass}`
+                    : `Class Matchmaking (${roomSnapshot.engineClass})`}{' '}
+                  · {getTrackMeta(roomSnapshot.trackId).shortName}
                 </div>
                 <div className="font-display text-sm font-bold text-white mt-0.5">
                   Phase: {roomSnapshot.phase.toUpperCase()}
@@ -221,7 +235,11 @@ export function MultiplayerModal({
             <div className="border border-zinc-800 rounded bg-zinc-950/70 divide-y divide-zinc-800/70">
               <div className="px-3 py-2 text-[11px] text-zinc-400 flex justify-between">
                 <span>Starting Grid ({roomSnapshot.riders.length} / 8 Riders)</span>
-                <span>Need ≥ 2 ready riders to start</span>
+                <span>
+                  {roomSnapshot.roomCode && localRider?.gridSlot === 1 && roomSnapshot.riders.length < 2
+                    ? 'Host can Start Now or wait for friends'
+                    : 'Starts when ≥ 2 riders are Ready'}
+                </span>
               </div>
               {roomSnapshot.riders.map((rider) => (
                 <div
@@ -268,12 +286,12 @@ export function MultiplayerModal({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
+            <div className="flex flex-wrap gap-2">
               <button
                 type="button"
                 disabled={roomSnapshot.phase !== 'lobby'}
                 onClick={() => multiplayerManager.setReady(!(localRider?.ready ?? false))}
-                className={`py-2.5 px-4 rounded font-display font-bold tracking-wider flex items-center justify-center gap-2 cursor-pointer ${
+                className={`flex-1 py-2.5 px-4 rounded font-display font-bold tracking-wider flex items-center justify-center gap-2 cursor-pointer ${
                   localRider?.ready
                     ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
                     : 'bg-red-600 hover:bg-red-500 text-white'
@@ -291,6 +309,18 @@ export function MultiplayerModal({
                   </>
                 )}
               </button>
+
+              {roomSnapshot.roomCode &&
+                roomSnapshot.phase === 'lobby' &&
+                localRider?.gridSlot === 1 && (
+                  <button
+                    type="button"
+                    onClick={() => multiplayerManager.forceStart()}
+                    className="py-2.5 px-4 rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-display font-bold tracking-wider cursor-pointer"
+                  >
+                    START NOW
+                  </button>
+                )}
 
               <button
                 type="button"
