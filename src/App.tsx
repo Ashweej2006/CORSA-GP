@@ -117,7 +117,17 @@ export default function App() {
   const [isTestDriveSession, setIsTestDriveSession] = useState(false);
 
   const [touchEnabled, setTouchEnabled] = useState<boolean>(() => detectTouchDevice());
-  const [touchSteerMode, setTouchSteerMode] = useState<TouchSteerMode>('slide');
+  const [touchSteerMode, setTouchSteerMode] = useState<TouchSteerMode>(() => {
+    if (typeof localStorage === 'undefined') return 'slide';
+    const saved = localStorage.getItem('corsa_gp_touch_steer_mode_v1');
+    return saved === 'buttons' || saved === 'tilt' ? saved : 'slide';
+  });
+
+  useEffect(() => {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem('corsa_gp_touch_steer_mode_v1', touchSteerMode);
+    }
+  }, [touchSteerMode]);
   const [ghostEnabled, setGhostEnabled] = useState(true);
   const [leaderboardGhost, setLeaderboardGhost] = useState<GhostRecording | null>(null);
 

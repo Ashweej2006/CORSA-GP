@@ -1,6 +1,84 @@
 import type { RiderInput } from './physics';
 
-export type TouchSteerMode = 'slide' | 'buttons';
+export type TouchSteerMode = 'slide' | 'buttons' | 'tilt';
+
+export interface TiltSteerParams {
+  beta: number | null;
+  gamma: number | null;
+  screenAngle: number;
+  baselineDeg?: number | null;
+  deadzoneDeg?: number;
+  maxTiltDeg?: number;
+  invert?: boolean;
+}
+
+export function normalizeScreenAngle(angle: number): 0 | 90 | 180 | 270 {
+  const mod = ((Math.round(angle / 90) * 90) % 360 + 360) % 360;
+  if (mod === 90 || mod === 180 || mod === 270) return mod;
+  return 0;
+}
+
+export function getScreenOrientationAngle(): 0 | 90 | 180 | 270 {
+  if (typeof window === 'undefined') return 0;
+  const screenAngle = window.screen?.orientation?.angle;
+  if (typeof screenAngle === 'number' && Number.isFinite(screenAngle)) {
+    return normalizeScreenAngle(screenAngle);
+  }
+  const legacyAngle = (window as unknown as { orientation?: number }).orientation;
+  if (typeof legacyAngle === 'number' && Number.isFinite(legacyAngle)) {
+    return normalizeScreenAngle(legacyAngle);
+  }
+  return window.innerWidth > window.innerHeight ? 90 : 0;
+}
+
+export function wrapAngleDeg(deg: number): number {
+  return ((((deg + 180) % 360) + 360) % 360) - 180;
+}
+
+/**
+ * Converts DeviceOrientationEvent (beta/gamma) into normalized steering [-1..1]
+ * across portrait and landscape screen orientations with deadzone and calibration baseline.
+ */
+export function computeTiltSteerValue({
+  beta,
+  gamma,
+  screenAngle,
+  baselineDeg = 0,
+  deadzoneDeg = 2.5,
+  maxTiltDeg = 32,
+  invert = false,
+}: TiltSteerParams): { rawDeg: number; deltaDeg: number; steer: number } | null {
+  const b = typeof beta === 'number' && Number.isFinite(beta) ? beta : null;
+  const g = typeof gamma === 'number' && Number.isFinite(gamma) ? gamma : null;
+  const normAngle = normalizeScreenAngle(screenAngle);
+
+  let rawDeg: number | null = null;
+  if (normAngle === 0) rawDeg = g;
+  else if (normAngle === 180) rawDeg = g !== null ? -g : null;
+  else if (normAngle === 90) rawDeg = b;
+  else rawDeg = b !== null ? -b : null;
+
+  if (rawDeg === null) return null;
+
+  const base = typeof baselineDeg === 'number' && Number.isFinite(baselineDeg) ? baselineDeg : rawDeg;
+  const deltaDeg = wrapAngleDeg(rawDeg - base);
+  const absDelta = Math.abs(deltaDeg);
+
+  if (absDelta <= deadzoneDeg) {
+    return { rawDeg, deltaDeg, steer: 0 };
+  }
+
+  const effectiveSpan = Math.max(5, maxTiltDeg - deadzoneDeg);
+  const magnitude = Math.min(1, (absDelta - deadzoneDeg) / effectiveSpan);
+  // Subtle non-linear curve gives precision near center while preserving full lock
+  const curved = Math.pow(magnitude, 1.15);
+  const signed = Math.sign(deltaDeg) * curved * (invert ? -1 : 1);
+  return {
+    rawDeg,
+    deltaDeg,
+    steer: Math.max(-1, Math.min(1, signed)),
+  };
+}
 
 export interface TouchControlState {
   steer: number;      // -1..1

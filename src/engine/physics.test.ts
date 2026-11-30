@@ -17,6 +17,7 @@ import { createCameraRigState, updateCameraRig } from '../scene/cameraRig';
 import type { BikeRig } from '../scene/bikeMesh';
 import { computeRiderPose, solveTwoBoneIK } from '../scene/riderMesh';
 import { AutoOptimizeGovernor, DEFAULT_GRAPHICS_SETTINGS } from './AutoOptimize';
+import { computeTiltSteerValue } from './input';
 import {
   GhostLapRecorder,
   compressGhostSamples,
@@ -535,5 +536,27 @@ test('all 3 new biome circuits (Sakura Suzuka, Mirage Dunes, Stelvio Glacier) bu
   const alpineMaxY = Math.max(...alpine.samples.map((s) => s.pos.y));
   const alpineMinY = Math.min(...alpine.samples.map((s) => s.pos.y));
   assert.ok(alpineMaxY - alpineMinY >= 20, `Expected Alpine climb >= 20m, got ${(alpineMaxY - alpineMinY).toFixed(1)}m`);
+});
+
+test('computeTiltSteerValue maps portrait and landscape gyroscope angles cleanly with deadzone and calibration', () => {
+  // Portrait: gamma drives left/right steer, small tilt inside deadzone yields 0
+  const center = computeTiltSteerValue({ beta: 40, gamma: 1.5, screenAngle: 0, baselineDeg: 0 });
+  assert.ok(center);
+  assert.equal(center.steer, 0);
+
+  const rightPortrait = computeTiltSteerValue({ beta: 40, gamma: 20, screenAngle: 0, baselineDeg: 0 });
+  const leftPortrait = computeTiltSteerValue({ beta: 40, gamma: -20, screenAngle: 0, baselineDeg: 0 });
+  assert.ok(rightPortrait && rightPortrait.steer > 0.45 && rightPortrait.steer < 0.8);
+  assert.ok(leftPortrait && leftPortrait.steer < -0.45 && leftPortrait.steer > -0.8);
+
+  // Landscape 90° uses beta relative to calibrated baseline and clamps at maxTiltDeg
+  const rightLandscape = computeTiltSteerValue({ beta: 38, gamma: -45, screenAngle: 90, baselineDeg: 4 });
+  assert.ok(rightLandscape && rightLandscape.steer === 1);
+
+  // Reverse landscape 270° flips beta sign cleanly and supports axis invert
+  const revLandscape = computeTiltSteerValue({ beta: 22, gamma: 0, screenAngle: 270, baselineDeg: 0 });
+  const revInverted = computeTiltSteerValue({ beta: 22, gamma: 0, screenAngle: 270, baselineDeg: 0, invert: true });
+  assert.ok(revLandscape && revLandscape.steer < -0.5);
+  assert.ok(revInverted && revInverted.steer > 0.5);
 });
 
