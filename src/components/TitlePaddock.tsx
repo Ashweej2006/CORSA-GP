@@ -244,12 +244,20 @@ export function TitlePaddock({
           </button>
         )}
 
-        {/* Garage Bike Class Selector (125cc to 1300cc) */}
+        {/* Garage Bike Class Selector (125cc to 1300cc + Cafe Racer & ADV) */}
         <section aria-label="Garage Motorcycle Selection">
-          <div className="grid grid-cols-5 gap-1.5" role="tablist" aria-label="Bike classes">
+          <div className="grid grid-cols-4 gap-1.5" role="tablist" aria-label="Bike classes">
             {bikes.map((b) => {
               const active = b.id === bike.id;
               const owned = progress.ownedBikeIds.includes(b.id);
+              const styleTag =
+                b.geometry.bodyStyle === 'cafe-racer'
+                  ? ' Cafe'
+                  : b.geometry.bodyStyle === 'adventure'
+                    ? ' ADV'
+                    : b.id === 'motogp-1000'
+                      ? ' GP'
+                      : '';
               return (
                 <button
                   key={b.id}
@@ -257,14 +265,14 @@ export function TitlePaddock({
                   role="tab"
                   aria-selected={active}
                   onClick={() => onSelectBike(b.id)}
-                  className={`py-2 px-1 text-center rounded transition-colors cursor-pointer whitespace-nowrap border ${
+                  className={`py-1.5 px-1 text-center rounded transition-colors cursor-pointer whitespace-nowrap border ${
                     active
                       ? 'bg-red-600 text-white border-red-500 font-semibold'
                       : 'bg-[#12151d]/92 text-zinc-300 border-zinc-800 hover:border-zinc-600 hover:text-white'
                   }`}
                 >
-                  <div className="font-display text-xs sm:text-sm font-bold leading-none">
-                    {b.displacementCc}cc
+                  <div className="font-display text-[11px] sm:text-xs font-bold leading-none">
+                    {b.displacementCc}cc{styleTag}
                   </div>
                   <div className="text-[10px] opacity-85 mt-1 flex items-center justify-center gap-0.5 leading-none">
                     {!owned && <Lock className="w-2.5 h-2.5 shrink-0 opacity-80" aria-hidden="true" />}
@@ -355,28 +363,36 @@ export function TitlePaddock({
           aria-label="Circuit and session setup"
           className="bg-[#0e1117]/94 border border-zinc-800 rounded-md p-3 flex flex-col gap-2.5"
         >
-          {/* 2 Distinct Circuit Layouts */}
+          {/* 5 Distinct Biome Circuits */}
           <div className="grid grid-cols-2 gap-1.5">
-            {TRACKS.map((tr) => {
+            {TRACKS.map((tr, idx) => {
               const selected = tr.id === trackId;
+              const isLastOdd = TRACKS.length % 2 === 1 && idx === TRACKS.length - 1;
               return (
                 <button
                   key={tr.id}
                   type="button"
                   aria-pressed={selected}
                   onClick={() => onSelectTrack(tr.id)}
-                  className={`p-2 rounded border text-left cursor-pointer transition-colors ${
+                  className={`px-2 py-1.5 rounded border text-left cursor-pointer transition-colors relative overflow-hidden ${
+                    isLastOdd ? 'col-span-2' : ''
+                  } ${
                     selected
                       ? 'bg-zinc-100 text-zinc-950 border-white'
                       : 'bg-zinc-900/90 text-zinc-300 border-zinc-800 hover:border-zinc-600'
                   }`}
                 >
-                  <div className="font-display text-xs font-bold flex items-center gap-1 whitespace-nowrap truncate">
+                  <span
+                    aria-hidden="true"
+                    className="absolute inset-y-0 left-0 w-1"
+                    style={{ backgroundColor: tr.accentHex }}
+                  />
+                  <div className="pl-1.5 font-display text-[11px] sm:text-xs font-bold flex items-center gap-1 whitespace-nowrap truncate">
                     <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
                     <span className="truncate">{tr.shortName}</span>
                   </div>
-                  <div className="text-[10px] opacity-80 font-mono-num truncate mt-0.5">
-                    {tr.lengthLabel} · {tr.maxBankDeg}° Bank
+                  <div className="pl-1.5 text-[10px] opacity-80 font-mono-num truncate mt-0.5">
+                    {tr.biomeLabel} · {tr.lengthLabel}
                   </div>
                 </button>
               );

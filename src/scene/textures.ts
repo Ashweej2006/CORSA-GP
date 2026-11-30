@@ -5,7 +5,13 @@ export interface ProceduralTextureSet {
   asphaltBump: THREE.CanvasTexture;
   asphaltWetRoughness: THREE.CanvasTexture;
   curbMap: THREE.CanvasTexture;
+  sakuraCurbMap: THREE.CanvasTexture;
+  desertCurbMap: THREE.CanvasTexture;
+  alpineCurbMap: THREE.CanvasTexture;
   grassMap: THREE.CanvasTexture;
+  sakuraGrassMap: THREE.CanvasTexture;
+  desertSandMap: THREE.CanvasTexture;
+  alpineSnowMap: THREE.CanvasTexture;
   gravelMap: THREE.CanvasTexture;
   carbonMap: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
@@ -38,6 +44,49 @@ function configureTex(
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(repeatX, repeatY);
   tex.anisotropy = anisotropy;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function buildCurbTexture(primaryHex: string, secondaryHex: string, anisotropy: number): THREE.CanvasTexture {
+  const [cCanvas, cCtx] = makeCanvas(128, 256);
+  cCtx.fillStyle = primaryHex;
+  cCtx.fillRect(0, 0, 128, 128);
+  cCtx.fillStyle = secondaryHex;
+  cCtx.fillRect(0, 128, 128, 128);
+  // Subtle rubber scuffing across curb edge
+  cCtx.fillStyle = 'rgba(18, 18, 22, 0.16)';
+  cCtx.fillRect(0, 0, 26, 256);
+  return configureTex(cCanvas, anisotropy, true, 1, 1);
+}
+
+export function buildGantryBannerTexture(
+  title: string,
+  accentHex: string,
+  anisotropy: number,
+): THREE.CanvasTexture {
+  const [gbCanvas, gbCtx] = makeCanvas(1024, 160);
+  gbCtx.fillStyle = '#111318';
+  gbCtx.fillRect(0, 0, 1024, 160);
+  // Checkered left & right bands
+  for (let row = 0; row < 4; row++) {
+    for (let col = 0; col < 4; col++) {
+      gbCtx.fillStyle = (row + col) % 2 === 0 ? '#f4f4f5' : '#18181b';
+      gbCtx.fillRect(col * 36, row * 40, 36, 40);
+      gbCtx.fillRect(1024 - 144 + col * 36, row * 40, 36, 40);
+    }
+  }
+  gbCtx.fillStyle = accentHex;
+  gbCtx.fillRect(144, 0, 736, 14);
+  gbCtx.fillRect(144, 146, 736, 14);
+  gbCtx.fillStyle = '#f8fafc';
+  gbCtx.font = 'bold 42px "Chakra Petch", sans-serif';
+  gbCtx.textAlign = 'center';
+  gbCtx.textBaseline = 'middle';
+  gbCtx.fillText(title, 512, 82);
+  const tex = new THREE.CanvasTexture(gbCanvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = Math.max(1, Math.min(anisotropy, 16));
   tex.needsUpdate = true;
   return tex;
 }
@@ -150,18 +199,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const asphaltBump = configureTex(bCanvas, aniso, false, 1, 1);
   const asphaltWetRoughness = configureTex(wCanvas, aniso, false, 1, 1);
 
-  // 2. Red-and-White Racing Curbs
-  const [cCanvas, cCtx] = makeCanvas(128, 256);
-  cCtx.fillStyle = '#dc2626';
-  cCtx.fillRect(0, 0, 128, 128);
-  cCtx.fillStyle = '#f4f4f5';
-  cCtx.fillRect(0, 128, 128, 128);
-  // Subtle rubber scuffing across curb edge
-  cCtx.fillStyle = 'rgba(18, 18, 22, 0.16)';
-  cCtx.fillRect(0, 0, 26, 256);
-  const curbMap = configureTex(cCanvas, aniso, true, 1, 1);
+  // 2. Biome Racing Curbs
+  const curbMap = buildCurbTexture('#dc2626', '#f4f4f5', aniso);
+  const sakuraCurbMap = buildCurbTexture('#e11d48', '#fff1f5', aniso);
+  const desertCurbMap = buildCurbTexture('#d97706', '#fef3c7', aniso);
+  const alpineCurbMap = buildCurbTexture('#0284c7', '#f8fafc', aniso);
 
-  // 3. Grass & Trackside Turf
+  // 3. Grass & Biome Terrains
   const [gCanvas, gCtx] = makeCanvas(256, 256);
   gCtx.fillStyle = '#3c5a34';
   gCtx.fillRect(0, 0, 256, 256);
@@ -173,6 +217,67 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     gCtx.fillRect(x, y, 3, 2);
   }
   const grassMap = configureTex(gCanvas, aniso, true, 65, 65);
+
+  // 3b. Japanese Spring Sakura Turf (fresh spring green dusted with fallen pink petals!)
+  const [sgCanvas, sgCtx] = makeCanvas(256, 256);
+  sgCtx.fillStyle = '#47683c';
+  sgCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4200; i++) {
+    const x = (i * 67) % 256;
+    const y = (i * 149) % 256;
+    const green = 86 + ((i * 29) % 34);
+    sgCtx.fillStyle = `rgb(${Math.round(green * 0.64)},${green},${Math.round(green * 0.56)})`;
+    sgCtx.fillRect(x, y, 3, 2);
+  }
+  // Scattered fallen pink sakura blossom petals on the meadow
+  const petalPalette = ['#fbcfe8', '#f9a8d4', '#f472b6', '#fce7f3'];
+  for (let i = 0; i < 420; i++) {
+    const x = (i * 97 + ((i * 17) % 31)) % 256;
+    const y = (i * 193 + ((i * 13) % 29)) % 256;
+    sgCtx.fillStyle = petalPalette[i % petalPalette.length];
+    sgCtx.fillRect(x, y, 3, 2);
+  }
+  const sakuraGrassMap = configureTex(sgCanvas, aniso, true, 65, 65);
+
+  // 3c. Red-Rock Desert Sand (warm ochre & terracotta wind ripples)
+  const [dsCanvas, dsCtx] = makeCanvas(256, 256);
+  dsCtx.fillStyle = '#c8844c';
+  dsCtx.fillRect(0, 0, 256, 256);
+  // Subtle wind-swept sand dune ripples
+  for (let y = 0; y < 256; y += 6) {
+    dsCtx.fillStyle = y % 12 === 0 ? 'rgba(155, 76, 36, 0.22)' : 'rgba(242, 186, 128, 0.16)';
+    dsCtx.fillRect(0, y, 256, 3);
+  }
+  for (let i = 0; i < 4800; i++) {
+    const x = (i * 59) % 256;
+    const y = (i * 163) % 256;
+    const r = 176 + ((i * 29) % 44);
+    const g = 108 + ((i * 19) % 36);
+    const b = 58 + ((i * 13) % 28);
+    dsCtx.fillStyle = `rgb(${r},${g},${b})`;
+    dsCtx.fillRect(x, y, 3, 2);
+  }
+  const desertSandMap = configureTex(dsCanvas, aniso, true, 62, 62);
+
+  // 3d. Alpine Glacier Snow (crisp snowpack with cool blue-gray frost & rocky flecks)
+  const [asCanvas, asCtx] = makeCanvas(256, 256);
+  asCtx.fillStyle = '#dce8f4';
+  asCtx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 4200; i++) {
+    const x = (i * 71) % 256;
+    const y = (i * 157) % 256;
+    const v = 205 + ((i * 23) % 46);
+    asCtx.fillStyle = `rgb(${v - 8},${v - 2},${Math.min(255, v + 8)})`;
+    asCtx.fillRect(x, y, 3, 3);
+  }
+  // Subtle exposed slate-granite snow ridges
+  for (let i = 0; i < 240; i++) {
+    const x = (i * 109) % 256;
+    const y = (i * 211) % 256;
+    asCtx.fillStyle = 'rgba(100, 118, 138, 0.35)';
+    asCtx.fillRect(x, y, 4, 2);
+  }
+  const alpineSnowMap = configureTex(asCanvas, aniso, true, 62, 62);
 
   // 4. Gravel Trap
   const [grCanvas, grCtx] = makeCanvas(256, 256);
@@ -213,29 +318,8 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
   const contactShadowMap = new THREE.CanvasTexture(shCanvas);
   contactShadowMap.colorSpace = THREE.SRGBColorSpace;
 
-  // 7. Start/Finish Gantry Banner
-  const [gbCanvas, gbCtx] = makeCanvas(1024, 160);
-  gbCtx.fillStyle = '#111318';
-  gbCtx.fillRect(0, 0, 1024, 160);
-  // Checkered left & right bands
-  for (let row = 0; row < 4; row++) {
-    for (let col = 0; col < 4; col++) {
-      gbCtx.fillStyle = (row + col) % 2 === 0 ? '#f4f4f5' : '#18181b';
-      gbCtx.fillRect(col * 36, row * 40, 36, 40);
-      gbCtx.fillRect(1024 - 144 + col * 36, row * 40, 36, 40);
-    }
-  }
-  gbCtx.fillStyle = '#dc2626';
-  gbCtx.fillRect(144, 0, 736, 12);
-  gbCtx.fillRect(144, 148, 736, 12);
-  gbCtx.fillStyle = '#f8fafc';
-  gbCtx.font = 'bold 44px "Chakra Petch", sans-serif';
-  gbCtx.textAlign = 'center';
-  gbCtx.textBaseline = 'middle';
-  gbCtx.fillText('CORSA GP  ·  AUTODROMO', 512, 82);
-  const gantryBannerMap = new THREE.CanvasTexture(gbCanvas);
-  gantryBannerMap.colorSpace = THREE.SRGBColorSpace;
-  gantryBannerMap.anisotropy = aniso;
+  // 7. Default Start/Finish Gantry Banner
+  const gantryBannerMap = buildGantryBannerTexture('CORSA GP  ·  AUTODROMO', '#dc2626', aniso);
 
   // 8. Start/Finish Checkered Tarmac Line
   const [sfCanvas, sfCtx] = makeCanvas(256, 64);
@@ -260,7 +344,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     asphaltBump,
     asphaltWetRoughness,
     curbMap,
+    sakuraCurbMap,
+    desertCurbMap,
+    alpineCurbMap,
     grassMap,
+    sakuraGrassMap,
+    desertSandMap,
+    alpineSnowMap,
     gravelMap,
     carbonMap,
     contactShadowMap,
@@ -276,7 +366,13 @@ export function createProceduralTextures(maxAnisotropy: number): ProceduralTextu
     asphaltBump,
     asphaltWetRoughness,
     curbMap,
+    sakuraCurbMap,
+    desertCurbMap,
+    alpineCurbMap,
     grassMap,
+    sakuraGrassMap,
+    desertSandMap,
+    alpineSnowMap,
     gravelMap,
     carbonMap,
     contactShadowMap,

@@ -368,24 +368,101 @@ export function GameCanvas(props: GameCanvasProps) {
       trackBundle.setGraphicsFlags(flags, wet);
       sky.visible = !wet && flags.skybox;
 
+      const biome = circuit.biome;
+
       if (wet) {
-        scene.background = wetFogColor.clone();
-        (scene.fog as THREE.FogExp2).color.copy(wetFogColor);
+        const wetTint =
+          biome === 'sakura'
+            ? 0x676270
+            : biome === 'desert'
+              ? 0x6f6158
+              : biome === 'alpine'
+                ? 0x6c7b8c
+                : wetFogColor.getHex();
+        scene.background = new THREE.Color(wetTint);
+        (scene.fog as THREE.FogExp2).color.setHex(wetTint);
         (scene.fog as THREE.FogExp2).density = 0.0034;
         sunLight.intensity = 1.15;
         sunLight.color.setHex(0xcfdbe8);
         hemiLight.color.setHex(0x8899ad);
         hemiLight.groundColor.setHex(0x283038);
         hemiLight.intensity = 1.05;
+        rimLight.color.setHex(0x94a3b8);
+        rimLight.intensity = 0.4;
+      } else if (biome === 'sakura') {
+        // Soft Japanese spring afternoon sky with subtle blossom warmth
+        const sakuraBg = 0xf2dce6;
+        scene.background = new THREE.Color(sakuraBg);
+        (scene.fog as THREE.FogExp2).color.setHex(sakuraBg);
+        (scene.fog as THREE.FogExp2).density = 0.0012;
+        skyUniforms['turbidity'].value = 5.4;
+        skyUniforms['rayleigh'].value = 1.25;
+        skyUniforms['mieCoefficient'].value = 0.0055;
+        skyUniforms['mieDirectionalG'].value = 0.8;
+        sunVec.setFromSphericalCoords(1, THREE.MathUtils.degToRad(58), THREE.MathUtils.degToRad(205));
+        skyUniforms['sunPosition'].value.copy(sunVec);
+        sunLight.intensity = 2.35;
+        sunLight.color.setHex(0xfff0ea);
+        hemiLight.color.setHex(0xf9d5e8);
+        hemiLight.groundColor.setHex(0x4b5c46);
+        hemiLight.intensity = 1.04;
+        rimLight.color.setHex(0xffcfe3);
+        rimLight.intensity = 0.62;
+      } else if (biome === 'desert') {
+        // Warm golden-hour sunset desert canyon lighting
+        const desertBg = 0xe8b582;
+        scene.background = new THREE.Color(desertBg);
+        (scene.fog as THREE.FogExp2).color.setHex(desertBg);
+        (scene.fog as THREE.FogExp2).density = 0.00115;
+        skyUniforms['turbidity'].value = 9.2;
+        skyUniforms['rayleigh'].value = 2.35;
+        skyUniforms['mieCoefficient'].value = 0.007;
+        skyUniforms['mieDirectionalG'].value = 0.86;
+        sunVec.setFromSphericalCoords(1, THREE.MathUtils.degToRad(74), THREE.MathUtils.degToRad(235));
+        skyUniforms['sunPosition'].value.copy(sunVec);
+        sunLight.intensity = 2.55;
+        sunLight.color.setHex(0xffcc88);
+        hemiLight.color.setHex(0xf6be84);
+        hemiLight.groundColor.setHex(0x7c4a2a);
+        hemiLight.intensity = 0.96;
+        rimLight.color.setHex(0xffb86c);
+        rimLight.intensity = 0.65;
+      } else if (biome === 'alpine') {
+        // Crisp high-altitude arctic sunlight & bright glacial snow bounce
+        const alpineBg = 0xcfe4fa;
+        scene.background = new THREE.Color(alpineBg);
+        (scene.fog as THREE.FogExp2).color.setHex(alpineBg);
+        (scene.fog as THREE.FogExp2).density = 0.00105;
+        skyUniforms['turbidity'].value = 2.2;
+        skyUniforms['rayleigh'].value = 1.85;
+        skyUniforms['mieCoefficient'].value = 0.003;
+        skyUniforms['mieDirectionalG'].value = 0.78;
+        sunVec.setFromSphericalCoords(1, THREE.MathUtils.degToRad(50), THREE.MathUtils.degToRad(195));
+        skyUniforms['sunPosition'].value.copy(sunVec);
+        sunLight.intensity = 2.5;
+        sunLight.color.setHex(0xffffff);
+        hemiLight.color.setHex(0xbbe0ff);
+        hemiLight.groundColor.setHex(0x9ab0c4);
+        hemiLight.intensity = 1.1;
+        rimLight.color.setHex(0xd4edff);
+        rimLight.intensity = 0.65;
       } else {
         scene.background = dryFogColor.clone();
         (scene.fog as THREE.FogExp2).color.copy(dryFogColor);
         (scene.fog as THREE.FogExp2).density = 0.00145;
-        sunLight.intensity = 2.35;
-        sunLight.color.setHex(0xfff1dc);
+        skyUniforms['turbidity'].value = 4.2;
+        skyUniforms['rayleigh'].value = 1.65;
+        skyUniforms['mieCoefficient'].value = 0.004;
+        skyUniforms['mieDirectionalG'].value = 0.82;
+        sunVec.setFromSphericalCoords(1, THREE.MathUtils.degToRad(62), THREE.MathUtils.degToRad(210));
+        skyUniforms['sunPosition'].value.copy(sunVec);
+        sunLight.intensity = biome === 'valley' ? 2.42 : 2.35;
+        sunLight.color.setHex(biome === 'valley' ? 0xfff4dd : 0xfff1dc);
         hemiLight.color.setHex(0x9bc4f2);
         hemiLight.groundColor.setHex(0x3b4834);
         hemiLight.intensity = 0.92;
+        rimLight.color.setHex(0xa5d8ff);
+        rimLight.intensity = 0.55;
       }
 
       applyResolutionScale(flags);

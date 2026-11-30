@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BikeSpec } from '../data/bikes';
+import type { BikeBodyStyle, BikeSpec } from '../data/bikes';
 import type { BikePhysicsState } from '../engine/physics';
 
 export interface RiderPose {
@@ -27,6 +27,9 @@ export interface RiderPose {
 
 export interface RiderRig {
   group: THREE.Group;
+  bodyStyle: BikeBodyStyle;
+  pelvisBaseY: number;
+  pelvisBaseZ: number;
   pelvisGroup: THREE.Group;
   torsoGroup: THREE.Group;
   headGroup: THREE.Group;
@@ -72,7 +75,7 @@ function clamp(v: number, min: number, max: number): number {
 }
 
 /**
- * Pure, deterministic MotoGP rider posture solver.
+ * Pure, deterministic MotoGP / Cafe / Adventure rider posture solver.
  * Coordinate convention (chassisGroup local frame):
  *   +Z = forward, +Y = up, -X = rider's RIGHT, +X = rider's LEFT.
  *   Positive state.leanAngleRad = leaning RIGHT (bike top tilts toward -X).
@@ -80,35 +83,46 @@ function clamp(v: number, min: number, max: number): number {
 export function computeRiderPose(
   state: Pick<BikePhysicsState, 'leanAngleRad' | 'aeroTuck' | 'forkCompression' | 'speedKmh'>,
   elapsedSec: number,
+  bodyStyle: BikeBodyStyle = 'sport',
 ): RiderPose {
   // Normalized lean in [-1, 1] (+1 = full right lean, -1 = full left lean)
   const leanNorm = clamp(state.leanAngleRad / (Math.PI / 3.1), -1, 1);
   const absLean = Math.abs(leanNorm);
 
   // Hang-off: slide hips off seat toward the inside of the corner (-X when leaning right)
-  const hipShiftX = -leanNorm * 0.135;
-  const hipDropY = -absLean * 0.032;
+  const hangScale = bodyStyle === 'adventure' ? 0.65 : 1.0;
+  const hipShiftX = -leanNorm * 0.135 * hangScale;
+  const hipDropY = -absLean * 0.032 * hangScale;
 
   // Breathing idle micro-motion when stationary on the grid / showroom turntable
   const idleFactor = clamp(1 - state.speedKmh / 25, 0, 1);
   const breathe = Math.sin(elapsedSec * 2.3) * 0.014 * idleFactor;
 
-  // Torso forward crouch: steeper in high-speed aero tuck, rises slightly under heavy braking
+  // Torso forward crouch: upright rally posture on ADV, low tuck on Cafe & Sport
   const brakeSitUp = Math.max(0, state.forkCompression - 0.35) * 0.22;
-  const torsoPitchX = clamp(0.66 + state.aeroTuck * 0.30 - brakeSitUp + breathe, 0.48, 1.04);
+  const basePitch =
+    bodyStyle === 'adventure' ? 0.26 : bodyStyle === 'cafe-racer' ? 0.72 : 0.66;
+  const tuckGain = bodyStyle === 'adventure' ? 0.22 : 0.30;
+  const minPitch = bodyStyle === 'adventure' ? 0.14 : 0.48;
+  const torsoPitchX = clamp(
+    basePitch + state.aeroTuck * tuckGain - brakeSitUp + breathe,
+    minPitch,
+    1.04,
+  );
 
   // Rider drops shoulders further inside the turn than the bike chassis
-  const torsoRollZ = leanNorm * 0.24;
+  const torsoRollZ = leanNorm * (bodyStyle === 'adventure' ? 0.18 : 0.24);
   const torsoYawY = -leanNorm * 0.15;
 
   // Helmet looks ahead over windscreen & turns into apex while counter-rolling for level horizon
-  const headPitchX = -torsoPitchX * 0.68 - 0.06;
+  const headPitchX = -torsoPitchX * 0.68 - (bodyStyle === 'adventure' ? 0.02 : 0.06);
   const headYawY = -leanNorm * 0.34;
   const headRollZ = -leanNorm * 0.22;
 
   // MotoGP knee-down: inside knee opens out toward tarmac, outside knee locks against tank
-  const rightKneeOut = clamp(leanNorm, 0, 1);
-  const leftKneeOut = clamp(-leanNorm, 0, 1);
+  const kneeScale = bodyStyle === 'adventure' ? 0.55 : 1.0;
+  const rightKneeOut = clamp(leanNorm, 0, 1) * kneeScale;
+  const leftKneeOut = clamp(-leanNorm, 0, 1) * kneeScale;
 
   return {
     hipShiftX,
@@ -196,9 +210,12 @@ export function createRiderRig(bike: BikeSpec, castShadow: boolean): RiderRig {
     return m;
   };
 
+  const bodyStyle = bike.geometry.bodyStyle;
   const bw = bike.geometry.bodyWidth;
   const wb = bike.wheelbaseM;
   const frontAxleZ = wb * 0.52;
+  const pelvisBaseY = bodyStyle === 'adventure' ? 0.965 : bodyStyle === 'cafe-racer' ? 0.835 : 0.855;
+  const pelvisBaseZ = bodyStyle === 'adventure' ? -0.22 : bodyStyle === 'cafe-racer' ? -0.36 : -0.37;
 
   // Materials calibrated for realistic leather vs glossy helmet vs smoked visor vs titanium sliders
   const suitDarkMat = trackMat(
@@ -271,9 +288,9 @@ export function createRiderRig(bike: BikeSpec, castShadow: boolean): RiderRig {
 
   const group = new THREE.Group();
 
-  // --- 1. PELVIS / HIPS (seated flush on top of racing seat at y ≈ 0.84, z ≈ -0.37) ---
+  // --- 1. PELVIS / HIPS (seated flush on top of saddle per bike bodyStyle) ---
   const pelvisGroup = new THREE.Group();
-  pelvisGroup.position.set(0, 0.855, -0.37);
+  pelvisGroup.position.set(0, pelvisBaseY, pelvisBaseZ);
   group.add(pelvisGroup);
 
   const pelvisMesh = new THREE.Mesh(
@@ -480,9 +497,9 @@ export function createRiderRig(bike: BikeSpec, castShadow: boolean): RiderRig {
   group.add(leftThigh, leftShin, leftKneeGroup, rightThigh, rightShin, rightKneeGroup);
 
   // --- 6. ARMORED RACING BOOTS PLANTED ON FOOTPEGS ---
-  const pegX = 0.235 * bw;
-  const pegY = 0.44;
-  const pegZ = -0.34;
+  const pegX = (bodyStyle === 'adventure' ? 0.255 : bodyStyle === 'cafe-racer' ? 0.225 : 0.235) * bw;
+  const pegY = bodyStyle === 'cafe-racer' ? 0.43 : 0.44;
+  const pegZ = bodyStyle === 'adventure' ? -0.16 : bodyStyle === 'cafe-racer' ? -0.31 : -0.34;
 
   const bootFootGeo = trackGeo(new THREE.BoxGeometry(0.082, 0.068, 0.21));
   const bootAnkleGeo = trackGeo(new THREE.CylinderGeometry(0.048, 0.054, 0.13, 10));
@@ -491,8 +508,8 @@ export function createRiderRig(bike: BikeSpec, castShadow: boolean): RiderRig {
   for (const side of [-1, 1] as const) {
     const boot = new THREE.Group();
     boot.position.set(side * pegX, pegY + 0.04, pegZ + 0.02);
-    // MotoGP balls-of-feet on pegs with slight toe-down racing posture
-    boot.rotation.x = 0.28;
+    // Balls-of-feet on pegs (flatter on ADV, toe-down racing tuck on Sport/Cafe)
+    boot.rotation.x = bodyStyle === 'adventure' ? 0.12 : 0.28;
     boot.rotation.y = side * -0.10;
 
     const foot = new THREE.Mesh(bootFootGeo, bootMat);
@@ -507,9 +524,12 @@ export function createRiderRig(bike: BikeSpec, castShadow: boolean): RiderRig {
   }
 
   // Exact handle grip targets & footpeg ankle targets in chassisGroup local space
-  const steerHeadZ = frontAxleZ - 0.30;
-  const leftGripTarget = new THREE.Vector3(0.275, 0.96, steerHeadZ - 0.08);
-  const rightGripTarget = new THREE.Vector3(-0.275, 0.96, steerHeadZ - 0.08);
+  const steerHeadZ = bodyStyle === 'adventure' ? frontAxleZ - 0.36 : frontAxleZ - 0.30;
+  const gripX = bodyStyle === 'adventure' ? 0.34 : bodyStyle === 'cafe-racer' ? 0.265 : 0.275;
+  const gripY = bodyStyle === 'adventure' ? 1.21 : bodyStyle === 'cafe-racer' ? 0.94 : 0.96;
+  const gripZ = bodyStyle === 'adventure' ? steerHeadZ - 0.12 : steerHeadZ - 0.08;
+  const leftGripTarget = new THREE.Vector3(gripX, gripY, gripZ);
+  const rightGripTarget = new THREE.Vector3(-gripX, gripY, gripZ);
   const leftPegTarget = new THREE.Vector3(pegX, pegY + 0.11, pegZ - 0.02);
   const rightPegTarget = new THREE.Vector3(-pegX, pegY + 0.11, pegZ - 0.02);
 
@@ -523,6 +543,9 @@ export function createRiderRig(bike: BikeSpec, castShadow: boolean): RiderRig {
 
   return {
     group,
+    bodyStyle,
+    pelvisBaseY,
+    pelvisBaseZ,
     pelvisGroup,
     torsoGroup,
     headGroup,
@@ -565,10 +588,14 @@ export function updateRiderRigVisuals(
   rider.group.visible = visible;
   if (!visible) return;
 
-  const pose = computeRiderPose(state, elapsedSec);
+  const pose = computeRiderPose(state, elapsedSec, rider.bodyStyle);
 
   // 1. Pelvis hang-off position on seat
-  rider.pelvisGroup.position.set(pose.hipShiftX, 0.855 + pose.hipDropY, -0.37);
+  rider.pelvisGroup.position.set(
+    pose.hipShiftX,
+    rider.pelvisBaseY + pose.hipDropY,
+    rider.pelvisBaseZ,
+  );
   rider.pelvisGroup.rotation.set(0, pose.torsoYawY * 0.4, pose.torsoRollZ * 0.35);
 
   // 2. Torso aero tuck + hang-off shoulder lean

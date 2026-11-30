@@ -49,7 +49,9 @@ export const BIKE_PRICES: Record<string, number> = {
   'gp-125': 0,        // Starter Guest bike
   'ss-300': 250,      // 300cc Supersport
   'moto2-600': 600,   // 600cc Moto2
+  'cafe-650': 450,    // 650cc Cafe Racer
   'motogp-1000': 1250,// 1000cc MotoGP Prototype
+  'adv-1200': 950,    // 1200cc Adventure
   'hyper-1300': 1600, // 1300cc Hyperbike
 };
 
@@ -82,7 +84,9 @@ export function createDefaultProgress(): PlayerProgressState {
     testDrivesRemaining: {
       'ss-300': DEFAULT_FREE_TEST_DRIVES,
       'moto2-600': DEFAULT_FREE_TEST_DRIVES,
+      'cafe-650': DEFAULT_FREE_TEST_DRIVES,
       'motogp-1000': DEFAULT_FREE_TEST_DRIVES,
+      'adv-1200': DEFAULT_FREE_TEST_DRIVES,
       'hyper-1300': DEFAULT_FREE_TEST_DRIVES,
     },
     bestLaps: {},
@@ -102,6 +106,14 @@ export function createDefaultProgress(): PlayerProgressState {
     auth: null,
   };
 }
+
+const VALID_TRACK_IDS: TrackId[] = [
+  'technical-gp',
+  'valley-speed',
+  'sakura-suzuka',
+  'desert-dunes',
+  'alpine-glacier',
+];
 
 export function loadProgressFromStorage(): PlayerProgressState {
   const fallback = createDefaultProgress();
@@ -128,6 +140,10 @@ export function loadProgressFromStorage(): PlayerProgressState {
       ? Array.from(new Set(['gp-125', ...parsed.ownedBikeIds]))
       : ['gp-125'];
 
+    const parsedTrackId = parsed.settings?.trackId;
+    const validTrackId: TrackId =
+      parsedTrackId && VALID_TRACK_IDS.includes(parsedTrackId) ? parsedTrackId : 'technical-gp';
+
     return {
       credits: typeof parsed.credits === 'number' && Number.isFinite(parsed.credits) ? Math.max(0, Math.round(parsed.credits)) : 0,
       ownedBikeIds: owned,
@@ -147,7 +163,7 @@ export function loadProgressFromStorage(): PlayerProgressState {
           ...(parsed.settings?.assists ?? {}),
         },
         cameraMode: parsed.settings?.cameraMode === 'chase' ? 'chase' : 'helmet',
-        trackId: parsed.settings?.trackId === 'valley-speed' ? 'valley-speed' : 'technical-gp',
+        trackId: validTrackId,
         muted: Boolean(parsed.settings?.muted),
       },
       auth: parsed.auth && parsed.auth.token && parsed.auth.user ? parsed.auth : null,

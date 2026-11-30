@@ -182,11 +182,23 @@ const ENGINE_CLASS_TO_FRONTEND_ID: Record<EngineClassLabel, string> = {
   '1300cc+': 'hyper-1300',
 };
 
+const BACKEND_SLUG_TO_FRONTEND_ID: Record<string, string> = {
+  'aprilia-rs125-gp': 'gp-125',
+  'yamaha-r3-cup': 'ss-300',
+  'triumph-daytona-675r': 'moto2-600',
+  'thruxton-650-cafe': 'cafe-650',
+  'ducati-gp26-factory': 'motogp-1000',
+  'tiger-1200-rally-adv': 'adv-1200',
+  'hayabusa-1300r-hyper': 'hyper-1300',
+};
+
 const FRONTEND_ID_TO_ENGINE_CLASS: Record<string, EngineClassLabel> = {
   'gp-125': '100-150cc',
   'ss-300': '250-400cc',
   'moto2-600': '600-750cc',
+  'cafe-650': '600-750cc',
   'motogp-1000': '1000cc',
+  'adv-1200': '1000cc',
   'hyper-1300': '1300cc+',
 };
 
@@ -364,7 +376,8 @@ function registerBackendCatalog(bikes: BackendBikeDto[]): Partial<BikeSpec>[] {
   const priceMap: Record<string, number> = {};
 
   for (const dto of bikes) {
-    const frontendId = ENGINE_CLASS_TO_FRONTEND_ID[dto.engineClass];
+    const frontendId =
+      BACKEND_SLUG_TO_FRONTEND_ID[dto.slug] ?? ENGINE_CLASS_TO_FRONTEND_ID[dto.engineClass];
     if (!frontendId) continue;
 
     backendBikesByFrontendId.set(frontendId, dto);
@@ -419,7 +432,7 @@ function registerBackendCatalog(bikes: BackendBikeDto[]): Partial<BikeSpec>[] {
 }
 
 export async function ensureBikeCatalog(): Promise<void> {
-  if (backendBikesByFrontendId.size >= 5) return;
+  if (backendBikesByFrontendId.size >= 7) return;
   if (!catalogLoadPromise) {
     catalogLoadPromise = corsaApi
       .fetchBikes()

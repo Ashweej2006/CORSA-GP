@@ -158,11 +158,13 @@ export function updateCameraRig(
     const hangOffX = -Math.sin(physics.leanAngleRad) * 0.16;
 
     // Position relative to chassisGroup (bike faces +Z)
-    // Framed right behind the triple clamp so gloved hands, clip-on bars, brake reservoir & 3D TFT dash anchor the bottom third
+    // Framed right behind the triple clamp so gloved hands, bars & 3D TFT dash anchor the bottom third
+    const anchorY = bikeRig.helmetAnchor ? bikeRig.helmetAnchor.position.y : 1.31;
+    const anchorZ = bikeRig.helmetAnchor ? bikeRig.helmetAnchor.position.z : -0.18;
     _localPos.set(
       hangOffX + shakeX,
-      1.31 + rigState.tuckDropY + shakeY,
-      -0.18 + rigState.accelOffsetZ + physics.aeroTuck * 0.10,
+      anchorY + rigState.tuckDropY + shakeY,
+      anchorZ + rigState.accelOffsetZ + physics.aeroTuck * 0.10,
     );
     bikeRig.chassisGroup.localToWorld(_localPos);
     camera.position.copy(_localPos);

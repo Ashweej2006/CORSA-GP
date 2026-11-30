@@ -54,7 +54,14 @@ export interface UpcomingCornerCue {
   brakeAlert: boolean;
 }
 
-export type TrackId = 'technical-gp' | 'valley-speed';
+export type TrackId =
+  | 'technical-gp'
+  | 'valley-speed'
+  | 'sakura-suzuka'
+  | 'desert-dunes'
+  | 'alpine-glacier';
+
+export type TrackBiome = 'mediterranean' | 'valley' | 'sakura' | 'desert' | 'alpine';
 
 export interface TrackMetadata {
   id: TrackId;
@@ -62,6 +69,10 @@ export interface TrackMetadata {
   shortName: string;
   subtitle: string;
   style: string;
+  biome: TrackBiome;
+  biomeLabel: string;
+  accentHex: string;
+  gantryTitle: string;
   lengthLabel: string;
   maxBankDeg: number;
   halfWidth: number;
@@ -74,6 +85,10 @@ export const TRACKS: TrackMetadata[] = [
     shortName: 'Technical GP',
     subtitle: 'Flowing uphill S-chicanes, banked hairpin & stadium bowl',
     style: 'Technical',
+    biome: 'mediterranean',
+    biomeLabel: 'Mediterranean',
+    accentHex: '#dc2626',
+    gantryTitle: 'CORSA GP  ·  AUTODROMO',
     lengthLabel: '2.55 km',
     maxBankDeg: 13,
     halfWidth: 7.4,
@@ -84,15 +99,63 @@ export const TRACKS: TrackMetadata[] = [
     shortName: 'High-Speed Valley',
     subtitle: 'Long full-tuck main straight, 260+ km/h sweepers & 14° valley bowl',
     style: 'High-Speed',
+    biome: 'valley',
+    biomeLabel: 'Green Valley',
+    accentHex: '#16a34a',
+    gantryTitle: 'SIERRA VALLEY  ·  SPEEDWAY',
     lengthLabel: '3.45 km',
     maxBankDeg: 14,
     halfWidth: 8.2,
+  },
+  {
+    id: 'sakura-suzuka',
+    name: 'Sakura Suzuka GP — Cherry Blossom Circuit',
+    shortName: 'Sakura Suzuka',
+    subtitle: 'Japanese spring blossom esses, vermilion torii vista & banked Spoon curve',
+    style: 'Flowing GP',
+    biome: 'sakura',
+    biomeLabel: 'Japan Sakura',
+    accentHex: '#f472b6',
+    gantryTitle: 'SAKURA GP  ·  SUZUKA JAPAN',
+    lengthLabel: '2.95 km',
+    maxBankDeg: 13,
+    halfWidth: 7.8,
+  },
+  {
+    id: 'desert-dunes',
+    name: 'Mirage Dunes GP — Red-Rock Sunset Circuit',
+    shortName: 'Mirage Dunes',
+    subtitle: 'Golden sunset sandstone canyon sweepers, oasis chicane & blistering straights',
+    style: 'Sunset Desert',
+    biome: 'desert',
+    biomeLabel: 'Red Desert',
+    accentHex: '#f59e0b',
+    gantryTitle: 'MIRAGE GP  ·  RED ROCK DUNES',
+    lengthLabel: '3.15 km',
+    maxBankDeg: 12,
+    halfWidth: 8.0,
+  },
+  {
+    id: 'alpine-glacier',
+    name: 'Stelvio Glacier GP — Alpine Snow Circuit',
+    shortName: 'Stelvio Glacier',
+    subtitle: 'High-altitude snow-lined mountain climb, 14° switchbacks & rapid descent',
+    style: 'Alpine Pass',
+    biome: 'alpine',
+    biomeLabel: 'Alpine Snow',
+    accentHex: '#38bdf8',
+    gantryTitle: 'STELVIO GP  ·  ALPINE GLACIER',
+    lengthLabel: '2.80 km',
+    maxBankDeg: 14,
+    halfWidth: 7.5,
   },
 ];
 
 export interface CircuitData {
   id: TrackId;
   name: string;
+  biome: TrackBiome;
+  gantryTitle: string;
   halfWidth: number;
   curbWidth: number;
   totalLength: number;
@@ -189,9 +252,124 @@ const VALLEY_SPEED_CONTROL_POINTS: ControlPoint[] = [
   { x: 0, y: 0.5, z: 360, bankDeg: 6 },
 ];
 
+/**
+ * Sakura Suzuka GP — ~2.95 km Japanese Cherry Blossom Circuit:
+ * - Clean Start/Finish straight lined with pink sakura & vermilion torii vista
+ * - Fast sweeping T1 right into rhythmic uphill Sakura S-Curves
+ * - Flowing Dunlop climb into double-apex Degner right-hander
+ * - 13 deg banked Spoon Curve hairpin overlooking Mount Fuji
+ * - Blistering 130R back sweeper into Final Chicane
+ */
+const SAKURA_SUZUKA_CONTROL_POINTS: ControlPoint[] = [
+  // Main straight heading -Z
+  { x: 0, y: 0.0, z: 140, bankDeg: 0 },
+  { x: 0, y: 0.0, z: -40, bankDeg: 0 },
+  { x: 0, y: 0.6, z: -250, bankDeg: 0 },
+  { x: 10, y: 1.4, z: -420, bankDeg: 4 },
+
+  // T1 First Curve (fast double-apex right)
+  { x: 88, y: 2.8, z: -535, bankDeg: 10 },
+  { x: 215, y: 4.6, z: -540, bankDeg: 11 },
+
+  // Iconic Rhythmic Sakura S-Curves (left -> right -> left -> right)
+  { x: 295, y: 6.8, z: -435, bankDeg: -7 },
+  { x: 250, y: 8.6, z: -315, bankDeg: -9 },
+  { x: 335, y: 10.5, z: -215, bankDeg: 8 },
+  { x: 435, y: 12.2, z: -145, bankDeg: 9 },
+
+  // Degner Sweep & Hairpin descent
+  { x: 530, y: 11.4, z: -25, bankDeg: 11 },
+  { x: 515, y: 9.2, z: 120, bankDeg: 13 },
+  { x: 390, y: 7.4, z: 180, bankDeg: 10 },
+
+  // Fast 130R-style sweeping back run
+  { x: 270, y: 5.5, z: 225, bankDeg: -6 },
+  { x: 215, y: 3.4, z: 365, bankDeg: 9 },
+
+  // Casio-style Final Chicane & Bowl onto main straight
+  { x: 112, y: 1.6, z: 420, bankDeg: 12 },
+  { x: 24, y: 0.5, z: 365, bankDeg: 10 },
+  { x: 0, y: 0.0, z: 260, bankDeg: 3 },
+];
+
+/**
+ * Mirage Dunes GP — ~3.15 km Red-Rock Sunset Desert Circuit:
+ * - Sweeping sunset main straight flanked by red sandstone canyon walls
+ * - Heavy-braking T1 Desert Hairpin
+ * - Undulating high-speed Dune Sweepers (12 deg banking)
+ * - Wide Oasis Double-Apex Left-Right
+ * - Long desert back straight with subtle crest back to paddock
+ */
+const DESERT_DUNES_CONTROL_POINTS: ControlPoint[] = [
+  // Main desert straight heading -Z
+  { x: 0, y: 0.0, z: 180, bankDeg: 0 },
+  { x: 0, y: 0.0, z: -30, bankDeg: 0 },
+  { x: 0, y: 0.3, z: -260, bankDeg: 0 },
+  { x: 0, y: 1.0, z: -480, bankDeg: 2 },
+
+  // T1 Heavy Braking Canyon Right
+  { x: 58, y: 2.2, z: -610, bankDeg: 11 },
+  { x: 190, y: 3.5, z: -640, bankDeg: 12 },
+  { x: 315, y: 4.8, z: -555, bankDeg: 8 },
+
+  // High-Speed Red-Rock Dune Sweepers
+  { x: 420, y: 6.4, z: -415, bankDeg: 6 },
+  { x: 530, y: 7.6, z: -245, bankDeg: 10 },
+  { x: 555, y: 6.0, z: -50, bankDeg: 11 },
+
+  // Oasis Technical Complex
+  { x: 445, y: 4.4, z: 95, bankDeg: 9 },
+  { x: 345, y: 3.4, z: 195, bankDeg: -8 },
+  { x: 385, y: 2.8, z: 335, bankDeg: 10 },
+
+  // Final Sunset Sweeper Bowl
+  { x: 265, y: 1.8, z: 455, bankDeg: 12 },
+  { x: 105, y: 0.9, z: 445, bankDeg: 11 },
+  { x: 14, y: 0.2, z: 335, bankDeg: 5 },
+];
+
+/**
+ * Stelvio Glacier GP — ~2.80 km Snowy Alpine Mountain Circuit:
+ * - Crisp Alpine main straight launching into a dramatic +25m mountain climb!
+ * - Tight 14 deg banked Alpine Switchbacks (T2 & T4)
+ * - Fast Glacier Ridge panoramic sweeper overlooking snowy peaks
+ * - Rapid downhill mountain S-bends back into the valley start straight
+ */
+const ALPINE_GLACIER_CONTROL_POINTS: ControlPoint[] = [
+  // Alpine valley main straight heading -Z
+  { x: 0, y: 0.0, z: 130, bankDeg: 0 },
+  { x: 0, y: 0.0, z: -30, bankDeg: 0 },
+  { x: 0, y: 1.2, z: -210, bankDeg: 0 },
+  { x: 12, y: 4.0, z: -365, bankDeg: 5 },
+
+  // T1-T2 Climbing Glacier Switchback (steep uphill!)
+  { x: 85, y: 9.5, z: -465, bankDeg: 13 },
+  { x: 205, y: 15.0, z: -470, bankDeg: 14 },
+  { x: 270, y: 19.5, z: -360, bankDeg: 10 },
+
+  // High-Altitude Ridge S-Sweepers (+24m elevation!)
+  { x: 235, y: 23.0, z: -225, bankDeg: -8 },
+  { x: 325, y: 25.0, z: -115, bankDeg: 9 },
+  { x: 445, y: 24.5, z: -35, bankDeg: 12 },
+
+  // Summit Hairpin (14 deg banking!)
+  { x: 485, y: 21.5, z: 95, bankDeg: 14 },
+  { x: 390, y: 17.5, z: 180, bankDeg: 12 },
+
+  // Rapid Downhill Mountain Descent & Valley Bowl
+  { x: 255, y: 12.0, z: 170, bankDeg: -7 },
+  { x: 185, y: 7.2, z: 265, bankDeg: -8 },
+  { x: 118, y: 3.4, z: 375, bankDeg: 12 },
+  { x: 22, y: 0.8, z: 335, bankDeg: 11 },
+  { x: 0, y: 0.0, z: 235, bankDeg: 3 },
+];
+
 const TRACK_CONTROL_POINTS: Record<TrackId, ControlPoint[]> = {
   'technical-gp': CIRCUIT_CONTROL_POINTS,
   'valley-speed': VALLEY_SPEED_CONTROL_POINTS,
+  'sakura-suzuka': SAKURA_SUZUKA_CONTROL_POINTS,
+  'desert-dunes': DESERT_DUNES_CONTROL_POINTS,
+  'alpine-glacier': ALPINE_GLACIER_CONTROL_POINTS,
 };
 
 function catmullRom(p0: number, p1: number, p2: number, p3: number, t: number): number {
@@ -351,18 +529,49 @@ export function getCircuit(trackId: TrackId = 'technical-gp'): CircuitData {
 
   // Detect local curvature peaks for automatic 200m/100m/50m braking zones
   const brakingZones: BrakingZone[] = [];
-  const cornerNames =
-    meta.id === 'valley-speed'
-      ? ['Valley Crest', 'Downhill S-Kink', 'Canyon Entry', 'Canyon Bowl', 'Paddock Sweeper']
-      : [
-          'Curva Grande',
-          'Esses Entry',
-          'Ridge Apex',
-          'Southern Hairpin',
-          'Chicane Left',
-          'Stadium Bowl',
-        ];
-  const minCurvature = meta.id === 'valley-speed' ? 0.0044 : 0.0082;
+  const cornerNamesByTrack: Record<TrackId, string[]> = {
+    'technical-gp': [
+      'Curva Grande',
+      'Esses Entry',
+      'Ridge Apex',
+      'Southern Hairpin',
+      'Chicane Left',
+      'Stadium Bowl',
+    ],
+    'valley-speed': [
+      'Valley Crest',
+      'Downhill S-Kink',
+      'Canyon Entry',
+      'Canyon Bowl',
+      'Paddock Sweeper',
+    ],
+    'sakura-suzuka': [
+      'Torii First Curve',
+      'Sakura Esses',
+      'Blossom Dunlop',
+      'Degner Double',
+      'Spoon Hairpin',
+      'Casio Chicane',
+    ],
+    'desert-dunes': [
+      'Sandstone Hairpin',
+      'Red-Rock Crest',
+      'Dune Sweeper',
+      'Oasis Chicane',
+      'Mirage Bowl',
+    ],
+    'alpine-glacier': [
+      'Glacier Switchback',
+      'Summit Climb',
+      'Alpine Ridge',
+      'Stelvio Hairpin',
+      'Snowfall Descent',
+      'Valley Bowl',
+    ],
+  };
+  const cornerNames = cornerNamesByTrack[meta.id];
+  const minCurvature =
+    meta.id === 'valley-speed' ? 0.0044 : meta.id === 'desert-dunes' ? 0.0052 : 0.0072;
 
   for (let i = 0; i < totalSamples; i++) {
     const c = Math.abs(smoothCurv[i]);
@@ -422,6 +631,8 @@ export function getCircuit(trackId: TrackId = 'technical-gp'): CircuitData {
   const built: CircuitData = {
     id: meta.id,
     name: meta.name,
+    biome: meta.biome,
+    gantryTitle: meta.gantryTitle,
     halfWidth: meta.halfWidth,
     curbWidth: 1.5, // 1.5m red-and-white curbs on each side
     totalLength,

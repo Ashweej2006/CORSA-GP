@@ -48,12 +48,14 @@ const DRY_ASSISTS: PhysicsAssists = {
   wetMode: false,
 };
 
-test('all 5 multi-class bikes derive realistic engineering ratings', () => {
-  assert.equal(BIKES.length, 5);
+test('all 7 multi-class bikes derive realistic engineering ratings (including 650cc Cafe Racer & 1200cc ADV)', () => {
+  assert.equal(BIKES.length, 7);
   const r125 = computeBikeRatings(getBikeById('gp-125'));
   const r300 = computeBikeRatings(getBikeById('ss-300'));
   const r600 = computeBikeRatings(getBikeById('moto2-600'));
+  const rCafe = computeBikeRatings(getBikeById('cafe-650'));
   const r1000 = computeBikeRatings(getBikeById('motogp-1000'));
+  const rAdv = computeBikeRatings(getBikeById('adv-1200'));
   const r1300 = computeBikeRatings(getBikeById('hyper-1300'));
 
   assert.ok(r1000.topSpeed > r600.topSpeed && r600.topSpeed > r300.topSpeed && r300.topSpeed > r125.topSpeed);
@@ -62,6 +64,20 @@ test('all 5 multi-class bikes derive realistic engineering ratings', () => {
   assert.ok(r1000.braking > r1300.braking, 'MotoGP carbon brakes must outrate 1300cc heavy hyperbike');
   assert.ok(r1000.theoreticalTopSpeedKmh >= 320, `Expected MotoGP top speed >= 320, got ${r1000.theoreticalTopSpeedKmh}`);
   assert.ok(r125.theoreticalTopSpeedKmh >= 110 && r125.theoreticalTopSpeedKmh <= 155);
+
+  // Verify 650cc Cafe Racer & 1200cc Adventure realistic specs
+  const cafeBike = getBikeById('cafe-650');
+  const advBike = getBikeById('adv-1200');
+  assert.equal(cafeBike.displacementCc, 650);
+  assert.equal(cafeBike.geometry.bodyStyle, 'cafe-racer');
+  assert.equal(cafeBike.geometry.wheelSpokeStyle, 'wire');
+  assert.ok(rCafe.theoreticalTopSpeedKmh >= 175 && rCafe.theoreticalTopSpeedKmh <= 225);
+
+  assert.equal(advBike.displacementCc, 1200);
+  assert.equal(advBike.geometry.bodyStyle, 'adventure');
+  assert.equal(advBike.geometry.wheelSpokeStyle, 'wire');
+  assert.ok(rAdv.acceleration > rCafe.acceleration, '1200cc ADV must out-accelerate 650cc Cafe Racer');
+  assert.ok(rAdv.theoreticalTopSpeedKmh >= 210 && rAdv.theoreticalTopSpeedKmh <= 265);
 });
 
 test('torque curve lookup interpolates and falls off cleanly past redline', () => {
@@ -481,5 +497,43 @@ test('MotoGP rider pose hangs off inside the turn, opens inside knee, tucks at s
   assert.ok(Math.abs(d1 - 0.42) < 1e-4, `Expected thigh length 0.42, got ${d1}`);
   assert.ok(Math.abs(d2 - 0.40) < 1e-4, `Expected shin length 0.40, got ${d2}`);
   assert.ok(knee.x < hip.x, 'Right knee should bend outward toward -X');
+
+  // Adventure 1200cc uses a noticeably more upright posture than Sport / Cafe Racer
+  const advPose = computeRiderPose(
+    { leanAngleRad: 0, aeroTuck: 0, forkCompression: 0, speedKmh: 80 },
+    1.5,
+    'adventure',
+  );
+  const cafePose = computeRiderPose(
+    { leanAngleRad: 0, aeroTuck: 0, forkCompression: 0, speedKmh: 80 },
+    1.5,
+    'cafe-racer',
+  );
+  assert.ok(
+    advPose.torsoPitchX < cafePose.torsoPitchX - 0.3,
+    `Expected ADV rider (${advPose.torsoPitchX.toFixed(2)}) to sit far more upright than Cafe Racer (${cafePose.torsoPitchX.toFixed(2)})`,
+  );
+});
+
+test('all 3 new biome circuits (Sakura Suzuka, Mirage Dunes, Stelvio Glacier) build continuous banked loops', () => {
+  const sakura = getCircuit('sakura-suzuka');
+  const desert = getCircuit('desert-dunes');
+  const alpine = getCircuit('alpine-glacier');
+
+  assert.equal(sakura.biome, 'sakura');
+  assert.equal(desert.biome, 'desert');
+  assert.equal(alpine.biome, 'alpine');
+
+  for (const c of [sakura, desert, alpine]) {
+    assert.ok(c.totalLength > 2000 && c.totalLength < 4200, `${c.id} length out of expected range: ${c.totalLength}`);
+    assert.ok(c.brakingZones.length >= 4, `${c.id} should detect >= 4 braking zones, got ${c.brakingZones.length}`);
+    const maxBankDeg = Math.max(...c.samples.map((s) => (Math.abs(s.bankAngleRad) * 180) / Math.PI));
+    assert.ok(maxBankDeg >= 11, `${c.id} max banking should be >= 11 deg, got ${maxBankDeg.toFixed(1)}`);
+  }
+
+  // Alpine glacier circuit has dramatic mountain elevation climb (>= 20m)
+  const alpineMaxY = Math.max(...alpine.samples.map((s) => s.pos.y));
+  const alpineMinY = Math.min(...alpine.samples.map((s) => s.pos.y));
+  assert.ok(alpineMaxY - alpineMinY >= 20, `Expected Alpine climb >= 20m, got ${(alpineMaxY - alpineMinY).toFixed(1)}m`);
 });
 

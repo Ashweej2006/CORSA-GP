@@ -262,10 +262,39 @@ export function createBikeRig(
     });
   };
 
-  // Helper: build composite wheel with tire profile, 5 Y-spokes, rim lip, and brake rotors
+  const bodyStyle = bike.geometry.bodyStyle;
+  const isCafe = bodyStyle === 'cafe-racer';
+  const isAdv = bodyStyle === 'adventure';
+  const frontWheelR = isAdv ? wheelR * 1.07 : isCafe ? wheelR * 0.99 : wheelR * 0.97;
+
+  const chromeMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xe2e8f0,
+      roughness: 0.14,
+      metalness: 0.96,
+    }),
+  );
+  const headlightGlowMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0xfff8e7,
+      emissive: isCafe ? 0xfde68a : 0xe0f2fe,
+      emissiveIntensity: 1.85,
+      roughness: 0.12,
+      metalness: 0.1,
+    }),
+  );
+  const blackExhaustMat = trackMat(
+    new THREE.MeshStandardMaterial({
+      color: 0x1b1d22,
+      roughness: 0.46,
+      metalness: 0.68,
+    }),
+  );
+
+  // Helper: build composite wheel with tire profile, cast Y-spokes OR classic wire spokes, rim lip & brake rotors
   const buildWheel = (radius: number, width: number, isFront: boolean): THREE.Group => {
     const wg = new THREE.Group();
-    const tubeR = width * 0.46;
+    const tubeR = width * (isAdv ? 0.50 : 0.46);
     const majorR = radius - tubeR;
 
     const tireGeo = trackGeo(new THREE.TorusGeometry(majorR, tubeR, 14, 30));
@@ -273,24 +302,49 @@ export function createBikeRig(
     const tireMesh = new THREE.Mesh(tireGeo, tireRubberMat);
     wg.add(tireMesh);
 
-    const rimGeo = trackGeo(new THREE.TorusGeometry(majorR * 0.76, width * 0.16, 10, 24));
+    const rimGeo = trackGeo(new THREE.TorusGeometry(majorR * 0.78, width * 0.15, 10, 26));
     rimGeo.rotateY(Math.PI / 2);
     wg.add(new THREE.Mesh(rimGeo, wheelRimMat));
 
     const hubGeo = trackGeo(new THREE.CylinderGeometry(0.055, 0.055, width * 0.9, 14));
     hubGeo.rotateZ(Math.PI / 2);
-    wg.add(new THREE.Mesh(hubGeo, frameAlloyMat));
+    wg.add(new THREE.Mesh(hubGeo, isCafe || isAdv ? chromeMat : frameAlloyMat));
 
-    const spokeGeo = trackGeo(new THREE.BoxGeometry(0.024, majorR * 1.48, 0.028));
-    for (let s = 0; s < 5; s++) {
-      const sp = new THREE.Mesh(spokeGeo, wheelRimMat);
-      sp.rotation.x = (s * Math.PI) / 5;
-      wg.add(sp);
+    if (bike.geometry.wheelSpokeStyle === 'wire') {
+      // Classic 12-spoke laced wire wheel (Cafe Racer & Rally ADV)
+      const wireSpokeGeo = trackGeo(new THREE.CylinderGeometry(0.0055, 0.0055, majorR * 1.54, 6));
+      for (let s = 0; s < 12; s++) {
+        const sp = new THREE.Mesh(wireSpokeGeo, chromeMat);
+        sp.rotation.x = (s * Math.PI) / 12;
+        sp.rotation.z = s % 2 === 0 ? 0.07 : -0.07;
+        wg.add(sp);
+      }
+    } else {
+      const spokeGeo = trackGeo(new THREE.BoxGeometry(0.024, majorR * 1.48, 0.028));
+      for (let s = 0; s < 5; s++) {
+        const sp = new THREE.Mesh(spokeGeo, wheelRimMat);
+        sp.rotation.x = (s * Math.PI) / 5;
+        wg.add(sp);
+      }
     }
 
-    // Brake discs (dual carbon/steel on front, single on rear)
-    const discGeo = trackGeo(new THREE.CylinderGeometry(radius * 0.56, radius * 0.56, 0.008, 22));
-    discGeo.rotateZ(Math.PI / 2);
+    // Hollow vented brake rotor rings (lets chrome wire spokes & cast Y-spokes shine cleanly through!)
+    const rotorOuter = radius * 0.57;
+    const rotorInner = radius * 0.42;
+    const rotorShape = new THREE.Shape();
+    rotorShape.absarc(0, 0, rotorOuter, 0, Math.PI * 2, false);
+    const rotorHole = new THREE.Path();
+    rotorHole.absarc(0, 0, rotorInner, 0, Math.PI * 2, true);
+    rotorShape.holes.push(rotorHole);
+    const discGeo = trackGeo(
+      new THREE.ExtrudeGeometry(rotorShape, {
+        depth: 0.008,
+        bevelEnabled: false,
+        curveSegments: 24,
+      }),
+    );
+    discGeo.translate(0, 0, -0.004);
+    discGeo.rotateY(Math.PI / 2);
     if (isFront) {
       const leftDisc = new THREE.Mesh(discGeo, discSteelMat);
       leftDisc.position.x = width * 0.48;
@@ -311,214 +365,652 @@ export function createBikeRig(
   rearWheel.position.set(0, wheelR, rearAxleZ);
   chassisGroup.add(rearWheel);
 
-  // Twin-sided aluminum swingarm
-  const swingarmGeo = trackGeo(new THREE.BoxGeometry(0.045, 0.085, wb * 0.42));
-  const saLeft = new THREE.Mesh(swingarmGeo, frameAlloyMat);
-  saLeft.position.set(bike.geometry.tireWidthRear * 0.68, wheelR + 0.03, rearAxleZ + wb * 0.2);
-  const saRight = new THREE.Mesh(swingarmGeo, frameAlloyMat);
-  saRight.position.set(-bike.geometry.tireWidthRear * 0.68, wheelR + 0.03, rearAxleZ + wb * 0.2);
+  // Twin-sided swingarm (slender black tubular on Cafe Racer, alloy beam on Sport/ADV)
+  const swingarmGeo = trackGeo(
+    new THREE.BoxGeometry(isCafe ? 0.036 : 0.045, isCafe ? 0.056 : 0.085, wb * 0.42),
+  );
+  const swingMat = isCafe ? paintPrimary : frameAlloyMat;
+  const saLeft = new THREE.Mesh(swingarmGeo, swingMat);
+  saLeft.position.set(bike.geometry.tireWidthRear * 0.68, wheelR + 0.025, rearAxleZ + wb * 0.2);
+  const saRight = new THREE.Mesh(swingarmGeo, swingMat);
+  saRight.position.set(-bike.geometry.tireWidthRear * 0.68, wheelR + 0.025, rearAxleZ + wb * 0.2);
   chassisGroup.add(saLeft, saRight);
 
-  // --- ENGINE BLOCK, TWIN-SPAR FRAME & BELLY PAN ---
-  const engineGeo = trackGeo(new THREE.BoxGeometry(0.28 * bw, 0.30, 0.44));
-  const engineMesh = new THREE.Mesh(engineGeo, engineDarkMat);
-  engineMesh.position.set(0, wheelR + 0.14, 0.0);
-  chassisGroup.add(engineMesh);
+  // Keep reference to any windscreen mesh so shadows can be disabled on clear glass
+  let screenMesh: THREE.Mesh | null = null;
 
-  // Twin-spar frame beams
-  const sparGeo = trackGeo(new THREE.BoxGeometry(0.042, 0.095, wb * 0.52));
-  for (const side of [-1, 1]) {
-    const spar = new THREE.Mesh(sparGeo, frameAlloyMat);
-    spar.position.set(side * 0.155 * bw, wheelR + 0.34, 0.08);
-    spar.rotation.x = -0.22;
-    chassisGroup.add(spar);
-  }
+  // --- BODYWORK, FRAME, ENGINE, TANK, SEAT & EXHAUST PER BODY STYLE ---
+  if (isCafe) {
+    // =========================================================================
+    // 650cc CAFE RACER (Stripped-down matte-black parallel-twin, teardrop tank,
+    // exposed finned cylinders, open rear triangle, twin shocks & megaphones)
+    // =========================================================================
+    const crankcaseGeo = trackGeo(new THREE.BoxGeometry(0.27, 0.21, 0.38));
+    const crankcase = new THREE.Mesh(crankcaseGeo, engineDarkMat);
+    crankcase.position.set(0, wheelR + 0.11, -0.02);
+    chassisGroup.add(crankcase);
 
-  // Belly pan / lower fairing
-  const bellyShape = new THREE.Shape();
-  bellyShape.moveTo(-0.42, 0.0);
-  bellyShape.lineTo(0.46, 0.04);
-  bellyShape.lineTo(0.56, 0.28);
-  bellyShape.lineTo(-0.36, 0.24);
-  bellyShape.closePath();
-  const bellyGeo = trackGeo(
-    new THREE.ExtrudeGeometry(bellyShape, {
-      depth: 0.34 * bw,
-      bevelEnabled: true,
-      bevelThickness: 0.025,
-      bevelSize: 0.02,
-      bevelSegments: 2,
-    }),
-  );
-  bellyGeo.translate(0, 0, -0.17 * bw);
-  bellyGeo.rotateY(-Math.PI / 2);
-  const bellyMesh = new THREE.Mesh(bellyGeo, paintSecondary);
-  bellyMesh.position.set(0, 0.17, 0.05);
-  chassisGroup.add(bellyMesh);
+    // Finned side engine clutch/stator covers (signature Bonneville/Thruxton ribbed profile)
+    const coverGeo = trackGeo(new THREE.CylinderGeometry(0.115, 0.115, 0.31, 16));
+    coverGeo.rotateZ(Math.PI / 2);
+    const engineCover = new THREE.Mesh(coverGeo, engineDarkMat);
+    engineCover.position.set(0, wheelR + 0.09, -0.04);
+    chassisGroup.add(engineCover);
 
-  // --- SCULPTED AERODYNAMIC FAIRING & FUEL TANK ---
-  const sideFairingGeo = trackGeo(new THREE.BoxGeometry(0.42 * bw, 0.32, 0.62));
-  const fairingCore = new THREE.Mesh(sideFairingGeo, paintPrimary);
-  fairingCore.position.set(0, 0.60, 0.28);
-  fairingCore.rotation.x = 0.08;
-  chassisGroup.add(fairingCore);
-
-  // Sharp aerodynamic nose cowl (lowered deck so cockpit bars/dash stay 100% clear in Helmet Cam)
-  const noseShape = new THREE.Shape();
-  noseShape.moveTo(0, 0);
-  noseShape.lineTo(0.48, 0.08);
-  noseShape.lineTo(0.44, 0.20);
-  noseShape.lineTo(0.08, 0.26);
-  noseShape.lineTo(-0.04, 0.18);
-  noseShape.closePath();
-  const noseGeo = trackGeo(
-    new THREE.ExtrudeGeometry(noseShape, {
-      depth: 0.34 * bw,
-      bevelEnabled: true,
-      bevelThickness: 0.03,
-      bevelSize: 0.024,
-      bevelSegments: 3,
-    }),
-  );
-  noseGeo.translate(0, 0, -0.17 * bw);
-  noseGeo.rotateY(-Math.PI / 2);
-  const noseCowl = new THREE.Mesh(noseGeo, paintPrimary);
-  noseCowl.position.set(0, 0.68, 0.44);
-  chassisGroup.add(noseCowl);
-
-  // Ram-air intake duct on nose
-  const intakeGeo = trackGeo(new THREE.BoxGeometry(0.14 * bw, 0.068, 0.12));
-  const intakeMesh = new THREE.Mesh(intakeGeo, carbonMat);
-  intakeMesh.position.set(0, 0.78, 0.87);
-  chassisGroup.add(intakeMesh);
-
-  // Accent racing stripe along fairing flanks
-  const stripeGeo = trackGeo(new THREE.BoxGeometry(0.445 * bw, 0.055, 0.56));
-  const stripeMesh = new THREE.Mesh(stripeGeo, paintAccent);
-  stripeMesh.position.set(0, 0.62, 0.26);
-  stripeMesh.rotation.x = 0.08;
-  chassisGroup.add(stripeMesh);
-
-  // MotoGP Aero Winglets (1000cc Prototype)
-  if (bike.geometry.hasWinglets) {
-    const wingGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.022, 0.18));
+    // Twin air-cooled vertical cylinder jugs with metallic horizontal cooling fins
+    const cylGeo = trackGeo(new THREE.CylinderGeometry(0.068, 0.072, 0.22, 12));
+    const finGeo = trackGeo(new THREE.BoxGeometry(0.28, 0.012, 0.19));
     for (const side of [-1, 1]) {
-      const wing = new THREE.Mesh(wingGeo, carbonMat);
-      wing.position.set(side * (0.28 * bw), 0.78, 0.56);
-      wing.rotation.z = side * -0.18;
-      wing.rotation.x = 0.14;
-      chassisGroup.add(wing);
-
-      const endplateGeo = trackGeo(new THREE.BoxGeometry(0.018, 0.09, 0.18));
-      const endplate = new THREE.Mesh(endplateGeo, paintAccent);
-      endplate.position.set(side * (0.39 * bw), 0.77, 0.56);
-      chassisGroup.add(endplate);
+      const jug = new THREE.Mesh(cylGeo, engineDarkMat);
+      jug.position.set(side * 0.078, wheelR + 0.30, 0.05);
+      jug.rotation.x = 0.12;
+      chassisGroup.add(jug);
     }
-  }
+    for (let f = 0; f < 6; f++) {
+      const fin = new THREE.Mesh(finGeo, chromeMat);
+      fin.position.set(0, wheelR + 0.22 + f * 0.032, 0.05 + f * 0.004);
+      chassisGroup.add(fin);
+    }
 
-  // Sculpted Fuel Tank (contoured lower in front to reveal triple clamp & steering damper)
-  const tankGeo = trackGeo(new THREE.BoxGeometry(0.34 * bw, 0.20, 0.48));
-  const tankMesh = new THREE.Mesh(tankGeo, paintPrimary);
-  tankMesh.position.set(0, 0.82, -0.02);
-  tankMesh.rotation.x = -0.14;
-  chassisGroup.add(tankMesh);
-
-  const tankCapGeo = trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.016, 16));
-  const tankCap = new THREE.Mesh(tankCapGeo, frameAlloyMat);
-  tankCap.position.set(0, 0.93, 0.04);
-  chassisGroup.add(tankCap);
-
-  // Racing Seat & Stepped Tail Cowl
-  const seatGeo = trackGeo(new THREE.BoxGeometry(0.26 * bw, 0.075, 0.42));
-  const seatMesh = new THREE.Mesh(seatGeo, seatLeatherMat);
-  seatMesh.position.set(0, 0.80, -0.35);
-  chassisGroup.add(seatMesh);
-
-  // Machined Aluminum Rearset Footpegs & Heel Guards (support rider boots)
-  const pegGeo = trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.09, 10));
-  pegGeo.rotateZ(Math.PI / 2);
-  const pegBracketGeo = trackGeo(new THREE.BoxGeometry(0.024, 0.095, 0.13));
-  for (const side of [-1, 1]) {
-    const bracket = new THREE.Mesh(pegBracketGeo, frameAlloyMat);
-    bracket.position.set(side * (0.185 * bw), 0.46, -0.34);
-    const peg = new THREE.Mesh(pegGeo, frameAlloyMat);
-    peg.position.set(side * (0.235 * bw), 0.44, -0.34);
-    chassisGroup.add(bracket, peg);
-  }
-
-  const tailGeo = trackGeo(new THREE.BoxGeometry(0.24 * bw, 0.16, 0.50 * bike.geometry.tailLength));
-  const tailMesh = new THREE.Mesh(tailGeo, paintPrimary);
-  tailMesh.position.set(0, 0.89, -0.68);
-  tailMesh.rotation.x = 0.22;
-  chassisGroup.add(tailMesh);
-
-  // Rear LED Rain Light (lights up brightly in wet mode)
-  const rainLightGeo = trackGeo(new THREE.BoxGeometry(0.07, 0.045, 0.03));
-  const rainLight = new THREE.Mesh(rainLightGeo, rainLightMat);
-  rainLight.position.set(0, 0.93, -0.92 * bike.geometry.tailLength);
-  chassisGroup.add(rainLight);
-
-  // --- EXHAUST SYSTEM ---
-  if (bike.geometry.exhaustStyle === 'underbelly') {
-    const pipeGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.046, 0.44, 14));
-    pipeGeo.rotateX(Math.PI / 2);
-    const pipe = new THREE.Mesh(pipeGeo, titaniumMat);
-    pipe.position.set(-0.14 * bw, 0.24, -0.14);
-    chassisGroup.add(pipe);
-  } else if (bike.geometry.exhaustStyle === 'dual-hyper') {
-    const canGeo = trackGeo(new THREE.CylinderGeometry(0.056, 0.068, 0.62, 16));
-    canGeo.rotateX(Math.PI / 2 - 0.18);
+    // Twin velocity-stack carburetors behind cylinders
+    const carbGeo = trackGeo(new THREE.CylinderGeometry(0.032, 0.038, 0.14, 10));
+    carbGeo.rotateX(Math.PI / 2);
     for (const side of [-1, 1]) {
-      const can = new THREE.Mesh(canGeo, titaniumMat);
-      can.position.set(side * 0.23 * bw, 0.44, -0.52);
-      chassisGroup.add(can);
+      const carb = new THREE.Mesh(carbGeo, chromeMat);
+      carb.position.set(side * 0.082, wheelR + 0.32, -0.10);
+      chassisGroup.add(carb);
+    }
+
+    // Classic Black Double-Cradle Tubular Frame & Open Rear Subframe Rails
+    const cradleCurveL = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.075, 0.90, frontAxleZ - 0.30),
+      new THREE.Vector3(0.11, 0.56, 0.26),
+      new THREE.Vector3(0.11, 0.27, 0.18),
+      new THREE.Vector3(0.11, 0.27, -0.22),
+      new THREE.Vector3(0.10, 0.72, -0.25),
+    ]);
+    const cradleCurveR = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(-0.075, 0.90, frontAxleZ - 0.30),
+      new THREE.Vector3(-0.11, 0.56, 0.26),
+      new THREE.Vector3(-0.11, 0.27, 0.18),
+      new THREE.Vector3(-0.11, 0.27, -0.22),
+      new THREE.Vector3(-0.10, 0.72, -0.25),
+    ]);
+    chassisGroup.add(
+      new THREE.Mesh(trackGeo(new THREE.TubeGeometry(cradleCurveL, 20, 0.018, 8, false)), frameAlloyMat),
+      new THREE.Mesh(trackGeo(new THREE.TubeGeometry(cradleCurveR, 20, 0.018, 8, false)), frameAlloyMat),
+    );
+
+    // Exposed Twin Angled Rear Coilover Shocks (matte-black spring + chrome piston rod)
+    const shockSpringGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.026, 0.24, 10));
+    const shockRodGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.34, 8));
+    for (const side of [-1, 1]) {
+      const shockGrp = new THREE.Group();
+      shockGrp.position.set(side * 0.135, 0.56, -0.44);
+      shockGrp.rotation.x = -0.52;
+      shockGrp.add(
+        new THREE.Mesh(shockRodGeo, chromeMat),
+        new THREE.Mesh(shockSpringGeo, paintSecondary),
+      );
+      chassisGroup.add(shockGrp);
+    }
+
+    // Sculpted Rounded Teardrop Cafe Fuel Tank + Vintage Gold Pinstripe + Chrome Monza Cap
+    const tankGeo = trackGeo(new THREE.SphereGeometry(0.24, 20, 16));
+    tankGeo.scale(0.84, 0.56, 1.42);
+    const tankMesh = new THREE.Mesh(tankGeo, paintPrimary);
+    tankMesh.position.set(0, 0.83, 0.03);
+    tankMesh.rotation.x = -0.06;
+    chassisGroup.add(tankMesh);
+
+    // Gold tank knee-line pinstripes (matching vintage gold script accent on matte-black tank)
+    const goldStripeGeo = trackGeo(new THREE.BoxGeometry(0.39, 0.022, 0.42));
+    const goldStripe = new THREE.Mesh(goldStripeGeo, paintAccent);
+    goldStripe.position.set(0, 0.825, 0.03);
+    chassisGroup.add(goldStripe);
+
+    const tankCap = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.042, 0.042, 0.024, 16)),
+      chromeMat,
+    );
+    tankCap.position.set(0, 0.96, 0.08);
+    chassisGroup.add(tankCap);
+
+    // Minimalist Flat Solo Cafe Seat + Compact Ducktail Hump (leaves rear tire cleanly exposed!)
+    const seatBase = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.23, 0.055, 0.44)),
+      seatLeatherMat,
+    );
+    seatBase.position.set(0, 0.77, -0.37);
+    chassisGroup.add(seatBase);
+
+    const tailHumpGeo = trackGeo(new THREE.SphereGeometry(0.145, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.55));
+    tailHumpGeo.scale(0.82, 0.65, 1.45);
+    const tailHump = new THREE.Mesh(tailHumpGeo, paintPrimary);
+    tailHump.position.set(0, 0.77, -0.58);
+    chassisGroup.add(tailHump);
+
+    // Compact round cafe LED tail light tucked neatly under ducktail
+    const rainLight = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.028, 0.028, 0.03, 12)).rotateX(Math.PI / 2),
+      rainLightMat,
+    );
+    rainLight.position.set(0, 0.77, -0.76);
+    chassisGroup.add(rainLight);
+
+    // Swept Dual Black Exhaust Headers + Low-Slung Reverse-Cone Megaphones
+    for (const side of [-1, 1]) {
+      const headerCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.09, wheelR + 0.30, 0.16),
+        new THREE.Vector3(side * 0.15, wheelR + 0.16, 0.28),
+        new THREE.Vector3(side * 0.17, 0.22, 0.18),
+        new THREE.Vector3(side * 0.18, 0.22, -0.20),
+      ]);
+      chassisGroup.add(
+        new THREE.Mesh(trackGeo(new THREE.TubeGeometry(headerCurve, 20, 0.022, 8, false)), blackExhaustMat),
+      );
+
+      // Reverse-cone black megaphone muffler
+      const megaGeo = trackGeo(new THREE.CylinderGeometry(0.054, 0.026, 0.48, 14));
+      megaGeo.rotateX(Math.PI / 2 - 0.08);
+      const mega = new THREE.Mesh(megaGeo, blackExhaustMat);
+      mega.position.set(side * 0.19, 0.26, -0.44);
+      chassisGroup.add(mega);
+    }
+
+    // Cafe Rearset Footpegs
+    const pegGeo = trackGeo(new THREE.CylinderGeometry(0.013, 0.013, 0.085, 10)).rotateZ(Math.PI / 2);
+    const pegBracketGeo = trackGeo(new THREE.BoxGeometry(0.022, 0.085, 0.11));
+    for (const side of [-1, 1]) {
+      const bracket = new THREE.Mesh(pegBracketGeo, engineDarkMat);
+      bracket.position.set(side * (0.18 * bw), 0.44, -0.31);
+      const peg = new THREE.Mesh(pegGeo, chromeMat);
+      peg.position.set(side * (0.225 * bw), 0.43, -0.31);
+      chassisGroup.add(bracket, peg);
+    }
+  } else if (isAdv) {
+    // =========================================================================
+    // 1200cc ADVENTURE (Triumph Tiger 1200 Rally silhouette: tall stance, silver
+    // trellis subframe, front ADV beak, aluminum bash plate, crash bars, tall
+    // touring windscreen, stepped rally seat & upswept aluminum exhaust)
+    // =========================================================================
+    const engineBlock = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.32, 0.34, 0.44)),
+      engineDarkMat,
+    );
+    engineBlock.position.set(0, wheelR + 0.17, 0.06);
+    chassisGroup.add(engineBlock);
+
+    // Heavy-Duty Brushed Aluminum Skid / Bash Plate under sump
+    const skidShape = new THREE.Shape();
+    skidShape.moveTo(-0.22, 0.0);
+    skidShape.lineTo(0.24, 0.02);
+    skidShape.lineTo(0.36, 0.18);
+    skidShape.lineTo(0.30, 0.22);
+    skidShape.lineTo(0.20, 0.07);
+    skidShape.lineTo(-0.20, 0.05);
+    skidShape.closePath();
+    const skidGeo = trackGeo(
+      new THREE.ExtrudeGeometry(skidShape, {
+        depth: 0.28,
+        bevelEnabled: true,
+        bevelThickness: 0.012,
+        bevelSize: 0.01,
+        bevelSegments: 2,
+      }),
+    );
+    skidGeo.translate(0, 0, -0.14);
+    skidGeo.rotateY(-Math.PI / 2);
+    const skidMesh = new THREE.Mesh(skidGeo, chromeMat);
+    skidMesh.position.set(0, 0.24, 0.10);
+    chassisGroup.add(skidMesh);
+
+    // Silver Tubular Engine Crash Bars wrapping both flanks
+    for (const side of [-1, 1]) {
+      const crashCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.14, 0.36, -0.04),
+        new THREE.Vector3(side * 0.26, 0.42, 0.16),
+        new THREE.Vector3(side * 0.27, 0.62, 0.28),
+        new THREE.Vector3(side * 0.16, 0.72, 0.20),
+      ]);
+      chassisGroup.add(
+        new THREE.Mesh(trackGeo(new THREE.TubeGeometry(crashCurve, 18, 0.017, 8, false)), chromeMat),
+      );
+    }
+
+    // Exposed Silver Tubular Steel Trellis Main Frame & Rear Subframe
+    for (const side of [-1, 1]) {
+      const trellisTop = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.14, 0.96, 0.36),
+        new THREE.Vector3(side * 0.15, 0.78, -0.05),
+        new THREE.Vector3(side * 0.13, 0.88, -0.45),
+        new THREE.Vector3(side * 0.11, 0.96, -0.82),
+      ]);
+      const trellisLow = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.14, 0.62, -0.10),
+        new THREE.Vector3(side * 0.13, 0.76, -0.44),
+        new THREE.Vector3(side * 0.11, 0.92, -0.80),
+      ]);
+      const trellisStrut = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(side * 0.14, 0.78, -0.18),
+        new THREE.Vector3(side * 0.13, 0.74, -0.42),
+      ]);
+      chassisGroup.add(
+        new THREE.Mesh(trackGeo(new THREE.TubeGeometry(trellisTop, 16, 0.017, 8, false)), frameAlloyMat),
+        new THREE.Mesh(trackGeo(new THREE.TubeGeometry(trellisLow, 14, 0.015, 8, false)), frameAlloyMat),
+        new THREE.Mesh(trackGeo(new THREE.TubeGeometry(trellisStrut, 8, 0.013, 6, false)), frameAlloyMat),
+      );
+    }
+
+    // High Sculpted Silver ADV Fuel Tank + Sleek Angular Matte-Black Radiator Side Shrouds
+    const advTankShape = new THREE.Shape();
+    advTankShape.moveTo(-0.30, 0.02);
+    advTankShape.lineTo(-0.14, 0.04);
+    advTankShape.lineTo(0.06, 0.24);
+    advTankShape.lineTo(0.28, 0.22);
+    advTankShape.lineTo(0.32, 0.06);
+    advTankShape.lineTo(0.10, -0.02);
+    advTankShape.closePath();
+    const advTankGeo = trackGeo(
+      new THREE.ExtrudeGeometry(advTankShape, {
+        depth: 0.34,
+        bevelEnabled: true,
+        bevelThickness: 0.032,
+        bevelSize: 0.026,
+        bevelSegments: 3,
+      }),
+    );
+    advTankGeo.translate(0, 0, -0.17);
+    advTankGeo.rotateY(-Math.PI / 2);
+    const advTank = new THREE.Mesh(advTankGeo, paintPrimary);
+    advTank.position.set(0, 0.87, 0.14);
+    chassisGroup.add(advTank);
+
+    const tankTopCap = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.18, 0.045, 0.28)),
+      paintSecondary,
+    );
+    tankTopCap.position.set(0, 1.13, 0.14);
+    tankTopCap.rotation.x = -0.10;
+    chassisGroup.add(tankTopCap);
+
+    // Sleek sculpted angular matte-black radiator shrouds flanking the tank flanks
+    const shroudShape = new THREE.Shape();
+    shroudShape.moveTo(-0.04, 0.02);
+    shroudShape.lineTo(0.24, 0.04);
+    shroudShape.lineTo(0.34, 0.22);
+    shroudShape.lineTo(0.14, 0.28);
+    shroudShape.lineTo(-0.08, 0.16);
+    shroudShape.closePath();
+    const shroudGeo = trackGeo(
+      new THREE.ExtrudeGeometry(shroudShape, {
+        depth: 0.042,
+        bevelEnabled: true,
+        bevelThickness: 0.014,
+        bevelSize: 0.012,
+        bevelSegments: 2,
+      }),
+    );
+    shroudGeo.translate(0, 0, -0.021);
+    shroudGeo.rotateY(-Math.PI / 2);
+    for (const side of [-1, 1]) {
+      const shroudSide = new THREE.Mesh(shroudGeo, paintSecondary);
+      shroudSide.position.set(side * 0.215, 0.74, 0.30);
+      chassisGroup.add(shroudSide);
+    }
+
+    // Signature ADV Front "Beak" High Fender projecting boldly above the tall 21" front wheel
+    const beakShape = new THREE.Shape();
+    beakShape.moveTo(0, 0.10);
+    beakShape.lineTo(0.42, -0.02);
+    beakShape.lineTo(0.40, 0.04);
+    beakShape.lineTo(0.06, 0.18);
+    beakShape.lineTo(-0.04, 0.14);
+    beakShape.closePath();
+    const beakGeo = trackGeo(
+      new THREE.ExtrudeGeometry(beakShape, {
+        depth: 0.19,
+        bevelEnabled: true,
+        bevelThickness: 0.016,
+        bevelSize: 0.014,
+        bevelSegments: 2,
+      }),
+    );
+    beakGeo.translate(0, 0, -0.095);
+    beakGeo.rotateY(-Math.PI / 2);
+    const beakMesh = new THREE.Mesh(beakGeo, paintSecondary);
+    beakMesh.position.set(0, 0.90, 0.56);
+    chassisGroup.add(beakMesh);
+
+    // Twin Slim LED Adventure Headlights & Upper Cowl Nose
+    const advNose = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.28, 0.14, 0.20)),
+      paintSecondary,
+    );
+    advNose.position.set(0, 1.08, 0.62);
+    chassisGroup.add(advNose);
+
+    const ledEyeGeo = trackGeo(new THREE.BoxGeometry(0.095, 0.042, 0.03));
+    for (const side of [-1, 1]) {
+      const eye = new THREE.Mesh(ledEyeGeo, headlightGlowMat);
+      eye.position.set(side * 0.075, 1.07, 0.725);
+      eye.rotation.z = side * -0.14;
+      chassisGroup.add(eye);
+    }
+
+    // Tall Clear Upright Touring Windscreen rising above ADV nose
+    const advScreenGeo = trackGeo(
+      new THREE.CylinderGeometry(0.20, 0.23, 0.44, 16, 1, true, -Math.PI * 0.34, Math.PI * 0.68),
+    );
+    advScreenGeo.rotateX(Math.PI * 0.16);
+    screenMesh = new THREE.Mesh(advScreenGeo, windscreenMat);
+    screenMesh.position.set(0, 1.32, 0.62);
+    screenMesh.renderOrder = 10;
+    chassisGroup.add(screenMesh);
+
+    // Stepped Two-Piece Upright Rally Saddle (Rider seat + raised Pillion seat + Alloy Grab Rails)
+    const riderSeat = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.29, 0.085, 0.44)),
+      seatLeatherMat,
+    );
+    riderSeat.position.set(0, 0.90, -0.22);
+    chassisGroup.add(riderSeat);
+
+    const pillionSeat = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.26, 0.09, 0.38)),
+      seatLeatherMat,
+    );
+    pillionSeat.position.set(0, 0.99, -0.60);
+    pillionSeat.rotation.x = 0.08;
+    chassisGroup.add(pillionSeat);
+
+    // Rear Alloy Luggage Rack & Tail Light
+    const rackMesh = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.28, 0.032, 0.24)),
+      frameAlloyMat,
+    );
+    rackMesh.position.set(0, 1.02, -0.84);
+    chassisGroup.add(rackMesh);
+
+    const rainLight = new THREE.Mesh(
+      trackGeo(new THREE.BoxGeometry(0.09, 0.042, 0.03)),
+      rainLightMat,
+    );
+    rainLight.position.set(0, 0.96, -0.96);
+    chassisGroup.add(rainLight);
+
+    // Rear Mudguard / Tire Hugger
+    const rearMudGeo = trackGeo(
+      new THREE.CylinderGeometry(wheelR + 0.03, wheelR + 0.03, 0.19, 12, 1, true, -0.9, 1.4),
+    );
+    rearMudGeo.rotateZ(Math.PI / 2);
+    const rearMud = new THREE.Mesh(rearMudGeo, paintSecondary);
+    rearMud.position.set(0, wheelR, rearAxleZ);
+    chassisGroup.add(rearMud);
+
+    // Upswept Brushed-Aluminum Rally Exhaust Canister (Right side, -X)
+    const advCanGeo = trackGeo(new THREE.CylinderGeometry(0.068, 0.052, 0.56, 14));
+    advCanGeo.rotateX(Math.PI / 2 - 0.52);
+    const advCan = new THREE.Mesh(advCanGeo, chromeMat);
+    advCan.position.set(-0.24, 0.68, -0.52);
+    chassisGroup.add(advCan);
+
+    const advCanTip = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.056, 0.068, 0.09, 14)).rotateX(Math.PI / 2 - 0.52),
+      paintSecondary,
+    );
+    advCanTip.position.set(-0.24, 0.83, -0.77);
+    chassisGroup.add(advCanTip);
+
+    // Neutral Mid-Mounted Rally Adventure Footpegs
+    const pegGeo = trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.10, 10)).rotateZ(Math.PI / 2);
+    const pegBracketGeo = trackGeo(new THREE.BoxGeometry(0.026, 0.095, 0.12));
+    for (const side of [-1, 1]) {
+      const bracket = new THREE.Mesh(pegBracketGeo, frameAlloyMat);
+      bracket.position.set(side * (0.20 * bw), 0.46, -0.16);
+      const peg = new THREE.Mesh(pegGeo, chromeMat);
+      peg.position.set(side * (0.255 * bw), 0.44, -0.16);
+      chassisGroup.add(bracket, peg);
     }
   } else {
-    // MotoGP / Supersport slash-cut titanium side-exit canister
-    const canGeo = trackGeo(new THREE.CylinderGeometry(0.048, 0.058, 0.54, 16));
-    canGeo.rotateX(Math.PI / 2 - 0.28);
-    const can = new THREE.Mesh(canGeo, titaniumMat);
-    can.position.set(-0.21 * bw, 0.46, -0.46);
-    chassisGroup.add(can);
-  }
+    // =========================================================================
+    // SPORT / MOTOGP / HYPERBIKE FULL-FAIRING BUILD (125cc, 300cc, 600cc, 1000cc, 1300cc)
+    // =========================================================================
+    const engineGeo = trackGeo(new THREE.BoxGeometry(0.28 * bw, 0.30, 0.44));
+    const engineMesh = new THREE.Mesh(engineGeo, engineDarkMat);
+    engineMesh.position.set(0, wheelR + 0.14, 0.0);
+    chassisGroup.add(engineMesh);
 
-  // Sleek Integrated Clear Bubble Windscreen anchored flush into nose cowl (zero floating hoop)
-  const screenGeo = trackGeo(
-    new THREE.CylinderGeometry(0.18 * bw, 0.21 * bw, 0.34, 18, 1, true, -Math.PI * 0.38, Math.PI * 0.76),
-  );
-  screenGeo.rotateX(Math.PI * 0.34);
-  const screenMesh = new THREE.Mesh(screenGeo, windscreenMat);
-  screenMesh.position.set(0, 0.99, 0.60);
-  screenMesh.renderOrder = 10;
-  chassisGroup.add(screenMesh);
+    // Twin-spar frame beams
+    const sparGeo = trackGeo(new THREE.BoxGeometry(0.042, 0.095, wb * 0.52));
+    for (const side of [-1, 1]) {
+      const spar = new THREE.Mesh(sparGeo, frameAlloyMat);
+      spar.position.set(side * 0.155 * bw, wheelR + 0.34, 0.08);
+      spar.rotation.x = -0.22;
+      chassisGroup.add(spar);
+    }
 
-  // Left & Right aerodynamic fairing mirrors / cockpit side ears anchoring windscreen visually
-  const earGeo = trackGeo(new THREE.BoxGeometry(0.035, 0.14, 0.22));
-  for (const side of [-1, 1]) {
-    const ear = new THREE.Mesh(earGeo, paintPrimary);
-    ear.position.set(side * (0.20 * bw), 0.94, 0.56);
-    ear.rotation.z = side * 0.32;
-    ear.rotation.x = 0.22;
-    chassisGroup.add(ear);
+    // Belly pan / lower fairing
+    const bellyShape = new THREE.Shape();
+    bellyShape.moveTo(-0.42, 0.0);
+    bellyShape.lineTo(0.46, 0.04);
+    bellyShape.lineTo(0.56, 0.28);
+    bellyShape.lineTo(-0.36, 0.24);
+    bellyShape.closePath();
+    const bellyGeo = trackGeo(
+      new THREE.ExtrudeGeometry(bellyShape, {
+        depth: 0.34 * bw,
+        bevelEnabled: true,
+        bevelThickness: 0.025,
+        bevelSize: 0.02,
+        bevelSegments: 2,
+      }),
+    );
+    bellyGeo.translate(0, 0, -0.17 * bw);
+    bellyGeo.rotateY(-Math.PI / 2);
+    const bellyMesh = new THREE.Mesh(bellyGeo, paintSecondary);
+    bellyMesh.position.set(0, 0.17, 0.05);
+    chassisGroup.add(bellyMesh);
+
+    // Sculpted aerodynamic fairing
+    const sideFairingGeo = trackGeo(new THREE.BoxGeometry(0.42 * bw, 0.32, 0.62));
+    const fairingCore = new THREE.Mesh(sideFairingGeo, paintPrimary);
+    fairingCore.position.set(0, 0.60, 0.28);
+    fairingCore.rotation.x = 0.08;
+    chassisGroup.add(fairingCore);
+
+    // Sharp aerodynamic nose cowl
+    const noseShape = new THREE.Shape();
+    noseShape.moveTo(0, 0);
+    noseShape.lineTo(0.48, 0.08);
+    noseShape.lineTo(0.44, 0.20);
+    noseShape.lineTo(0.08, 0.26);
+    noseShape.lineTo(-0.04, 0.18);
+    noseShape.closePath();
+    const noseGeo = trackGeo(
+      new THREE.ExtrudeGeometry(noseShape, {
+        depth: 0.34 * bw,
+        bevelEnabled: true,
+        bevelThickness: 0.03,
+        bevelSize: 0.024,
+        bevelSegments: 3,
+      }),
+    );
+    noseGeo.translate(0, 0, -0.17 * bw);
+    noseGeo.rotateY(-Math.PI / 2);
+    const noseCowl = new THREE.Mesh(noseGeo, paintPrimary);
+    noseCowl.position.set(0, 0.68, 0.44);
+    chassisGroup.add(noseCowl);
+
+    // Ram-air intake duct on nose
+    const intakeGeo = trackGeo(new THREE.BoxGeometry(0.14 * bw, 0.068, 0.12));
+    const intakeMesh = new THREE.Mesh(intakeGeo, carbonMat);
+    intakeMesh.position.set(0, 0.78, 0.87);
+    chassisGroup.add(intakeMesh);
+
+    // Accent racing stripe along fairing flanks
+    const stripeGeo = trackGeo(new THREE.BoxGeometry(0.445 * bw, 0.055, 0.56));
+    const stripeMesh = new THREE.Mesh(stripeGeo, paintAccent);
+    stripeMesh.position.set(0, 0.62, 0.26);
+    stripeMesh.rotation.x = 0.08;
+    chassisGroup.add(stripeMesh);
+
+    // MotoGP Aero Winglets (1000cc Prototype)
+    if (bike.geometry.hasWinglets) {
+      const wingGeo = trackGeo(new THREE.BoxGeometry(0.24, 0.022, 0.18));
+      for (const side of [-1, 1]) {
+        const wing = new THREE.Mesh(wingGeo, carbonMat);
+        wing.position.set(side * (0.28 * bw), 0.78, 0.56);
+        wing.rotation.z = side * -0.18;
+        wing.rotation.x = 0.14;
+        chassisGroup.add(wing);
+
+        const endplateGeo = trackGeo(new THREE.BoxGeometry(0.018, 0.09, 0.18));
+        const endplate = new THREE.Mesh(endplateGeo, paintAccent);
+        endplate.position.set(side * (0.39 * bw), 0.77, 0.56);
+        chassisGroup.add(endplate);
+      }
+    }
+
+    // Sculpted Fuel Tank
+    const tankGeo = trackGeo(new THREE.BoxGeometry(0.34 * bw, 0.20, 0.48));
+    const tankMesh = new THREE.Mesh(tankGeo, paintPrimary);
+    tankMesh.position.set(0, 0.82, -0.02);
+    tankMesh.rotation.x = -0.14;
+    chassisGroup.add(tankMesh);
+
+    const tankCapGeo = trackGeo(new THREE.CylinderGeometry(0.04, 0.04, 0.016, 16));
+    const tankCap = new THREE.Mesh(tankCapGeo, frameAlloyMat);
+    tankCap.position.set(0, 0.93, 0.04);
+    chassisGroup.add(tankCap);
+
+    // Racing Seat & Stepped Tail Cowl
+    const seatGeo = trackGeo(new THREE.BoxGeometry(0.26 * bw, 0.075, 0.42));
+    const seatMesh = new THREE.Mesh(seatGeo, seatLeatherMat);
+    seatMesh.position.set(0, 0.80, -0.35);
+    chassisGroup.add(seatMesh);
+
+    // Machined Aluminum Rearset Footpegs & Heel Guards
+    const pegGeo = trackGeo(new THREE.CylinderGeometry(0.014, 0.014, 0.09, 10));
+    pegGeo.rotateZ(Math.PI / 2);
+    const pegBracketGeo = trackGeo(new THREE.BoxGeometry(0.024, 0.095, 0.13));
+    for (const side of [-1, 1]) {
+      const bracket = new THREE.Mesh(pegBracketGeo, frameAlloyMat);
+      bracket.position.set(side * (0.185 * bw), 0.46, -0.34);
+      const peg = new THREE.Mesh(pegGeo, frameAlloyMat);
+      peg.position.set(side * (0.235 * bw), 0.44, -0.34);
+      chassisGroup.add(bracket, peg);
+    }
+
+    const tailGeo = trackGeo(new THREE.BoxGeometry(0.24 * bw, 0.16, 0.50 * bike.geometry.tailLength));
+    const tailMesh = new THREE.Mesh(tailGeo, paintPrimary);
+    tailMesh.position.set(0, 0.89, -0.68);
+    tailMesh.rotation.x = 0.22;
+    chassisGroup.add(tailMesh);
+
+    // Rear LED Rain Light
+    const rainLightGeo = trackGeo(new THREE.BoxGeometry(0.07, 0.045, 0.03));
+    const rainLight = new THREE.Mesh(rainLightGeo, rainLightMat);
+    rainLight.position.set(0, 0.93, -0.92 * bike.geometry.tailLength);
+    chassisGroup.add(rainLight);
+
+    // Exhaust System
+    if (bike.geometry.exhaustStyle === 'underbelly') {
+      const pipeGeo = trackGeo(new THREE.CylinderGeometry(0.036, 0.046, 0.44, 14));
+      pipeGeo.rotateX(Math.PI / 2);
+      const pipe = new THREE.Mesh(pipeGeo, titaniumMat);
+      pipe.position.set(-0.14 * bw, 0.24, -0.14);
+      chassisGroup.add(pipe);
+    } else if (bike.geometry.exhaustStyle === 'dual-hyper') {
+      const canGeo = trackGeo(new THREE.CylinderGeometry(0.056, 0.068, 0.62, 16));
+      canGeo.rotateX(Math.PI / 2 - 0.18);
+      for (const side of [-1, 1]) {
+        const can = new THREE.Mesh(canGeo, titaniumMat);
+        can.position.set(side * 0.23 * bw, 0.44, -0.52);
+        chassisGroup.add(can);
+      }
+    } else {
+      const canGeo = trackGeo(new THREE.CylinderGeometry(0.048, 0.058, 0.54, 16));
+      canGeo.rotateX(Math.PI / 2 - 0.28);
+      const can = new THREE.Mesh(canGeo, titaniumMat);
+      can.position.set(-0.21 * bw, 0.46, -0.46);
+      chassisGroup.add(can);
+    }
+
+    // Sleek Integrated Clear Bubble Windscreen
+    const screenGeo = trackGeo(
+      new THREE.CylinderGeometry(0.18 * bw, 0.21 * bw, 0.34, 18, 1, true, -Math.PI * 0.38, Math.PI * 0.76),
+    );
+    screenGeo.rotateX(Math.PI * 0.34);
+    screenMesh = new THREE.Mesh(screenGeo, windscreenMat);
+    screenMesh.position.set(0, 0.99, 0.60);
+    screenMesh.renderOrder = 10;
+    chassisGroup.add(screenMesh);
+
+    // Cockpit side ears
+    const earGeo = trackGeo(new THREE.BoxGeometry(0.035, 0.14, 0.22));
+    for (const side of [-1, 1]) {
+      const ear = new THREE.Mesh(earGeo, paintPrimary);
+      ear.position.set(side * (0.20 * bw), 0.94, 0.56);
+      ear.rotation.z = side * 0.32;
+      ear.rotation.x = 0.22;
+      chassisGroup.add(ear);
+    }
   }
 
   // --- ARTICULATED FRONT FORK ASSEMBLY & COCKPIT ---
-  const forkRake = 0.40; // ~23 deg MotoGP rake angle
+  const forkRake = isAdv ? 0.42 : isCafe ? 0.41 : 0.40;
   const frontSteerGroup = new THREE.Group();
-  // Steering head pivot raised slightly so triple clamp, TFT dash & gloved hands frame Helmet Cam cleanly
-  frontSteerGroup.position.set(0, 0.99, frontAxleZ - 0.30);
+  const steerHeadY = isAdv ? 1.18 : isCafe ? 0.97 : 0.99;
+  const steerHeadZ = isAdv ? frontAxleZ - 0.36 : frontAxleZ - 0.30;
+  frontSteerGroup.position.set(0, steerHeadY, steerHeadZ);
   frontSteerGroup.rotation.x = -forkRake;
   chassisGroup.add(frontSteerGroup);
+
+  // Classic fork-mounted cafe bikini fairing & round headlamp (tucked cleanly to forks)
+  if (isCafe) {
+    const cowlShellGeo = trackGeo(
+      new THREE.CylinderGeometry(0.115, 0.132, 0.17, 18, 1, false),
+    );
+    cowlShellGeo.rotateX(Math.PI / 2 + 0.34);
+    const cowlShell = new THREE.Mesh(cowlShellGeo, paintPrimary);
+    cowlShell.position.set(0, -0.055, 0.115);
+    frontSteerGroup.add(cowlShell);
+
+    // Upper cafe bikini lip visor curving neatly over the speedometer
+    const visorLipGeo = trackGeo(
+      new THREE.CylinderGeometry(0.118, 0.128, 0.14, 16, 1, true, -Math.PI * 0.42, Math.PI * 0.84),
+    );
+    visorLipGeo.rotateX(Math.PI * 0.30);
+    const visorLip = new THREE.Mesh(visorLipGeo, paintPrimary);
+    visorLip.position.set(0, 0.035, 0.105);
+    frontSteerGroup.add(visorLip);
+
+    // Chrome headlight bezel ring & glowing round cafe headlamp
+    const bezelGeo = trackGeo(new THREE.TorusGeometry(0.095, 0.012, 10, 22));
+    const bezel = new THREE.Mesh(bezelGeo, chromeMat);
+    bezel.position.set(0, -0.085, 0.195);
+    bezel.rotation.x = 0.34;
+    frontSteerGroup.add(bezel);
+
+    const lampLens = new THREE.Mesh(
+      trackGeo(new THREE.CircleGeometry(0.092, 20)),
+      headlightGlowMat,
+    );
+    lampLens.position.set(0, -0.085, 0.20);
+    lampLens.rotation.x = 0.34;
+    frontSteerGroup.add(lampLens);
+  }
 
   // Upper & lower machined triple clamps
   const clampGeo = trackGeo(new THREE.BoxGeometry(0.25, 0.026, 0.095));
   const upperClamp = new THREE.Mesh(clampGeo, frameAlloyMat);
   upperClamp.position.set(0, 0.025, 0);
   const lowerClamp = new THREE.Mesh(clampGeo, frameAlloyMat);
-  lowerClamp.position.set(0, -0.18, 0);
+  lowerClamp.position.set(0, isAdv ? -0.22 : -0.18, 0);
   frontSteerGroup.add(upperClamp, lowerClamp);
 
-  // Gold fork preload adjuster caps on top of upper triple clamp
+  // Fork preload adjuster caps on top of upper triple clamp
   const capGeo = trackGeo(new THREE.CylinderGeometry(0.024, 0.024, 0.02, 12));
   for (const side of [-1, 1]) {
     const cap = new THREE.Mesh(capGeo, forkOuterMat);
@@ -526,7 +1018,7 @@ export function createBikeRig(
     frontSteerGroup.add(cap);
   }
 
-  // Steering stem nut & Ohlins-style transverse steering damper
+  // Steering stem nut & steering damper
   const stemNut = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.022, 0.022, 0.032, 6)),
     paintAccent,
@@ -547,15 +1039,15 @@ export function createBikeRig(
     trackGeo(new THREE.BoxGeometry(0.156, 0.076, 0.022)),
     carbonMat,
   );
-  dashBezel.position.set(0, 0.088, 0.088);
+  dashBezel.position.set(0, isAdv ? 0.115 : 0.088, isAdv ? 0.105 : 0.088);
   dashBezel.rotation.x = 0.48;
   frontSteerGroup.add(dashBezel);
 
-  // Twin aluminum dash stay brackets supporting the rear of dashBezel cleanly out of view of the TFT screen
+  // Twin aluminum dash stay brackets
   const stayGeo = trackGeo(new THREE.BoxGeometry(0.012, 0.056, 0.012));
   for (const side of [-1, 1]) {
     const stay = new THREE.Mesh(stayGeo, frameAlloyMat);
-    stay.position.set(side * 0.048, 0.048, 0.104);
+    stay.position.set(side * 0.048, isAdv ? 0.072 : 0.048, isAdv ? 0.118 : 0.104);
     stay.rotation.x = -0.25;
     frontSteerGroup.add(stay);
   }
@@ -569,49 +1061,83 @@ export function createBikeRig(
   dashScreen.rotation.y = Math.PI;
   dashBezel.add(dashScreen);
 
-  // Upper Inverted Fork Tubes (fixed to triple clamps)
-  const outerTubeGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.024, 0.44, 14));
+  // Upper Inverted Fork Tubes (longer golden USD forks on 1200cc ADV!)
+  const outerTubeLen = isAdv ? 0.56 : 0.44;
+  const outerTubeGeo = trackGeo(new THREE.CylinderGeometry(0.026, 0.024, outerTubeLen, 14));
   const forkSpacing = 0.095;
   for (const side of [-1, 1]) {
     const outerLeg = new THREE.Mesh(outerTubeGeo, forkOuterMat);
-    outerLeg.position.set(side * forkSpacing, -0.20, 0.02);
+    outerLeg.position.set(side * forkSpacing, isAdv ? -0.26 : -0.20, 0.02);
     frontSteerGroup.add(outerLeg);
   }
 
-  // Clip-on Handlebars (left = +X, right = -X when facing +Z)
-  // Remember: looking along +Z (forward), +X is LEFT and -X is RIGHT in right-handed Three.js!
-  // Let's double-check: camera at (0, 1.3, 0) looking at (0, 1.0, 10) with up=(0,1,0):
-  // forward = (0,0,1), right = forward x up = (0,0,1) x (0,1,0) = (-1, 0, 0)!
-  // So -X is rider's RIGHT hand (throttle & front brake!), and +X is rider's LEFT hand (clutch!).
-  const barGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, 0.24, 10));
+  // Handlebars (wide raised adventure bars with handguards & mirrors for ADV; clip-ons for Sport/Cafe)
+  const barLen = isAdv ? 0.31 : 0.24;
+  const barGeo = trackGeo(new THREE.CylinderGeometry(0.012, 0.012, barLen, 10));
   barGeo.rotateZ(Math.PI / 2);
+
+  // ADV handlebar riser clamp
+  if (isAdv) {
+    const riserGeo = trackGeo(new THREE.CylinderGeometry(0.016, 0.018, 0.075, 10));
+    for (const side of [-1, 1]) {
+      const riser = new THREE.Mesh(riserGeo, frameAlloyMat);
+      riser.position.set(side * 0.055, 0.055, -0.04);
+      frontSteerGroup.add(riser);
+    }
+  }
 
   // Left handlebar (+X)
   const leftBarGroup = new THREE.Group();
-  leftBarGroup.position.set(0.11, -0.01, -0.02);
-  leftBarGroup.rotation.set(0, 0.22, -0.14);
+  if (isAdv) {
+    leftBarGroup.position.set(0.07, 0.082, -0.06);
+    leftBarGroup.rotation.set(0, 0.14, 0.04);
+  } else {
+    leftBarGroup.position.set(0.11, -0.01, -0.02);
+    leftBarGroup.rotation.set(0, 0.22, -0.14);
+  }
   frontSteerGroup.add(leftBarGroup);
   const leftBarMesh = new THREE.Mesh(barGeo, frameAlloyMat);
-  leftBarMesh.position.set(0.11, 0, 0);
+  leftBarMesh.position.set(barLen * 0.5, 0, 0);
   leftBarGroup.add(leftBarMesh);
 
+  const gripOffset = isAdv ? 0.245 : 0.17;
   const leftGrip = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.016, 0.016, 0.13, 12)).rotateZ(Math.PI / 2),
     seatLeatherMat,
   );
-  leftGrip.position.set(0.17, 0, 0);
+  leftGrip.position.set(gripOffset, 0, 0);
   leftBarGroup.add(leftGrip);
+
+  // ADV Knuckle Handguard & Tall Adventure Mirror (Left)
+  if (isAdv) {
+    const guardL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.15, 0.07, 0.022)), paintSecondary);
+    guardL.position.set(gripOffset + 0.01, 0.008, 0.058);
+    const stalkL = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.006, 0.006, 0.18, 8)), engineDarkMat);
+    stalkL.position.set(0.14, 0.09, 0.01);
+    stalkL.rotation.z = -0.25;
+    const mirrorL = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.095, 0.055, 0.02)), paintSecondary);
+    mirrorL.position.set(0.18, 0.18, 0.01);
+    leftBarGroup.add(guardL, stalkL, mirrorL);
+  } else if (isCafe) {
+    // Classic round bar-end mirror on Cafe Racer
+    const barEndL = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.014, 14)).rotateX(Math.PI / 2),
+      paintPrimary,
+    );
+    barEndL.position.set(gripOffset + 0.08, 0.032, 0);
+    leftBarGroup.add(barEndL);
+  }
 
   // Clutch lever
   const leverGeo = trackGeo(new THREE.BoxGeometry(0.11, 0.01, 0.016));
   const clutchLever = new THREE.Mesh(leverGeo, frameAlloyMat);
-  clutchLever.position.set(0.16, 0, 0.032);
+  clutchLever.position.set(gripOffset - 0.01, 0, 0.032);
   clutchLever.rotation.y = 0.12;
   leftBarGroup.add(clutchLever);
 
   // Left Gloved Hand + Forearm (animated clutch pull)
   const leftHandGroup = new THREE.Group();
-  leftHandGroup.position.set(0.17, 0.012, -0.01);
+  leftHandGroup.position.set(gripOffset, 0.012, -0.01);
   leftBarGroup.add(leftHandGroup);
 
   const leftPalm = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.088, 0.044, 0.072)), gloveLeatherMat);
@@ -629,14 +1155,37 @@ export function createBikeRig(
 
   // Right handlebar (-X: Throttle + Front Brake Reservoir + Brake Lever)
   const rightBarGroup = new THREE.Group();
-  rightBarGroup.position.set(-0.11, -0.01, -0.02);
-  rightBarGroup.rotation.set(0, -0.22, 0.14);
+  if (isAdv) {
+    rightBarGroup.position.set(-0.07, 0.082, -0.06);
+    rightBarGroup.rotation.set(0, -0.14, -0.04);
+  } else {
+    rightBarGroup.position.set(-0.11, -0.01, -0.02);
+    rightBarGroup.rotation.set(0, -0.22, 0.14);
+  }
   frontSteerGroup.add(rightBarGroup);
   const rightBarMesh = new THREE.Mesh(barGeo, frameAlloyMat);
-  rightBarMesh.position.set(-0.11, 0, 0);
+  rightBarMesh.position.set(-barLen * 0.5, 0, 0);
   rightBarGroup.add(rightBarMesh);
 
-  // Brake fluid reservoir cup (iconic MotoGP cockpit detail!)
+  if (isAdv) {
+    const guardR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.15, 0.07, 0.022)), paintSecondary);
+    guardR.position.set(-(gripOffset + 0.01), 0.008, 0.058);
+    const stalkR = new THREE.Mesh(trackGeo(new THREE.CylinderGeometry(0.006, 0.006, 0.18, 8)), engineDarkMat);
+    stalkR.position.set(-0.14, 0.09, 0.01);
+    stalkR.rotation.z = 0.25;
+    const mirrorR = new THREE.Mesh(trackGeo(new THREE.BoxGeometry(0.095, 0.055, 0.02)), paintSecondary);
+    mirrorR.position.set(-0.18, 0.18, 0.01);
+    rightBarGroup.add(guardR, stalkR, mirrorR);
+  } else if (isCafe) {
+    const barEndR = new THREE.Mesh(
+      trackGeo(new THREE.CylinderGeometry(0.036, 0.036, 0.014, 14)).rotateX(Math.PI / 2),
+      paintPrimary,
+    );
+    barEndR.position.set(-(gripOffset + 0.08), 0.032, 0);
+    rightBarGroup.add(barEndR);
+  }
+
+  // Brake fluid reservoir cup
   const fluidCup = new THREE.Mesh(
     trackGeo(new THREE.CylinderGeometry(0.018, 0.016, 0.038, 12)),
     trackMat(new THREE.MeshStandardMaterial({ color: 0xf5e6c4, roughness: 0.35, metalness: 0.05 })),
@@ -651,13 +1200,13 @@ export function createBikeRig(
 
   // Front brake lever
   const brakeLever = new THREE.Mesh(leverGeo, frameAlloyMat);
-  brakeLever.position.set(-0.16, 0, 0.034);
+  brakeLever.position.set(-(gripOffset - 0.01), 0, 0.034);
   brakeLever.rotation.y = -0.12;
   rightBarGroup.add(brakeLever);
 
   // Right Wrist/Throttle Twist Group + Gloved Hand
   const rightWristGroup = new THREE.Group();
-  rightWristGroup.position.set(-0.17, 0, 0);
+  rightWristGroup.position.set(-gripOffset, 0, 0);
   rightBarGroup.add(rightWristGroup);
 
   const rightGrip = new THREE.Mesh(
@@ -684,36 +1233,46 @@ export function createBikeRig(
   const frontLowerFork = new THREE.Group();
   frontSteerGroup.add(frontLowerFork);
 
-  const innerTubeGeo = trackGeo(new THREE.CylinderGeometry(0.019, 0.019, 0.42, 12));
+  const frontAxleOffsetY = isAdv ? -0.89 : -0.68;
+  const innerTubeLen = isAdv ? 0.50 : 0.42;
+  const innerTubeGeo = trackGeo(new THREE.CylinderGeometry(0.019, 0.019, innerTubeLen, 12));
   const caliperGeo = trackGeo(new THREE.BoxGeometry(0.04, 0.09, 0.07));
   for (const side of [-1, 1]) {
     const innerLeg = new THREE.Mesh(innerTubeGeo, forkInnerMat);
-    innerLeg.position.set(side * forkSpacing, -0.49, 0.02);
+    innerLeg.position.set(side * forkSpacing, isAdv ? -0.66 : -0.49, 0.02);
     frontLowerFork.add(innerLeg);
 
     const caliper = new THREE.Mesh(caliperGeo, caliperMat);
-    caliper.position.set(side * (forkSpacing * 0.85), -0.64, -0.06);
+    caliper.position.set(side * (forkSpacing * 0.85), frontAxleOffsetY + 0.04, -0.06);
     frontLowerFork.add(caliper);
   }
 
-  // Carbon front fender hugging front wheel
+  // Front wheel hugger fender
   const fenderGeo = trackGeo(
-    new THREE.CylinderGeometry(wheelR + 0.022, wheelR + 0.022, bike.geometry.tireWidthFront + 0.04, 14, 1, true, -0.75, 1.5),
+    new THREE.CylinderGeometry(
+      frontWheelR + 0.024,
+      frontWheelR + 0.024,
+      bike.geometry.tireWidthFront + 0.04,
+      14,
+      1,
+      true,
+      -0.75,
+      1.5,
+    ),
   );
   fenderGeo.rotateZ(Math.PI / 2);
-  const fenderMesh = new THREE.Mesh(fenderGeo, carbonMat);
-  fenderMesh.position.set(0, -0.68, 0.02);
+  const fenderMesh = new THREE.Mesh(fenderGeo, isCafe || isAdv ? paintSecondary : carbonMat);
+  fenderMesh.position.set(0, frontAxleOffsetY, 0.02);
   frontLowerFork.add(fenderMesh);
 
-  // Spinning Front Wheel
-  const frontWheel = buildWheel(wheelR * 0.97, bike.geometry.tireWidthFront, true);
-  frontWheel.position.set(0, -0.68, 0.02);
+  // Spinning Front Wheel (21"-style larger front wheel on 1200cc ADV!)
+  const frontWheel = buildWheel(frontWheelR, bike.geometry.tireWidthFront, true);
+  frontWheel.position.set(0, frontAxleOffsetY, 0.02);
   frontLowerFork.add(frontWheel);
 
-  // Articulated MotoGP Rider mounted in chassisGroup (visible in Title Turntable & Chase Cam)
+  // Articulated Rider mounted in chassisGroup (visible in Title Turntable & Chase Cam)
   const riderRig = createRiderRig(bike, castShadow);
   chassisGroup.add(riderRig.group);
-  // Seed neutral seated pose immediately so first frame / turntable renders connected limbs
   updateRiderRigVisuals(
     riderRig,
     { leanAngleRad: 0, aeroTuck: 0, forkCompression: 0, speedKmh: 0 },
@@ -723,15 +1282,16 @@ export function createBikeRig(
   leftForearm.visible = false;
   rightForearm.visible = false;
 
-  // Helmet camera reference anchor positioned cleanly behind windscreen bubble
+  // Helmet camera reference anchor tailored per bodyStyle
   const helmetAnchor = new THREE.Object3D();
-  helmetAnchor.position.set(0, 1.24, -0.06);
+  helmetAnchor.position.set(0, isAdv ? 1.50 : isCafe ? 1.29 : 1.31, -0.18);
   chassisGroup.add(helmetAnchor);
 
   setShadows(chassisGroup);
-  // Keep windscreen and shadow disc unshadowed
-  screenMesh.castShadow = false;
-  screenMesh.receiveShadow = false;
+  if (screenMesh) {
+    screenMesh.castShadow = false;
+    screenMesh.receiveShadow = false;
+  }
   contactShadow.castShadow = false;
   contactShadow.receiveShadow = false;
 

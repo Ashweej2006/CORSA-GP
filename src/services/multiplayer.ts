@@ -86,7 +86,9 @@ const SLUG_TO_FRONTEND_ID: Record<string, string> = {
   'aprilia-rs125-gp': 'gp-125',
   'yamaha-r3-cup': 'ss-300',
   'triumph-daytona-675r': 'moto2-600',
+  'thruxton-650-cafe': 'cafe-650',
   'ducati-gp26-factory': 'motogp-1000',
+  'tiger-1200-rally-adv': 'adv-1200',
   'hayabusa-1300r-hyper': 'hyper-1300',
 };
 
